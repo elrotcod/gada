@@ -42,7 +42,7 @@ Current `overridden_by` defaults to `local-user`; this is a placeholder until id
 Planned audit events:
 
 - Activity created / updated / deleted (field-level before/after).
-- GAD status transitions.
+- GADA status transitions.
 - Manual verification and override changes.
 - Company colour/service/active changes.
 - Queue events: received, duplicate detected, applied, skipped, error.
@@ -57,7 +57,7 @@ The queue contract and duplicate detection already exist. Next steps:
 1. Build a separate worker process with a database row-claim strategy.
 2. Add dimension/service mapping with explicit error handling.
 3. Apply non-overridden fields only; preserve active overrides.
-4. Set `source_removed_at` / `STALE` on removal; never delete GAD activities.
+4. Set `source_removed_at` / `STALE` on removal; never delete GADA activities.
 5. Add retry/backoff, dead-letter handling and operational metrics.
 6. Record actor/worker identity and full decision logs.
 7. Add an admin review screen for `PENDING_REVIEW` and `CONFLICT` items.
@@ -70,11 +70,11 @@ Potential analytics, once the operational data is trusted:
 - Service-mix trends (ML/MWD/LWD/DD/Others) over time.
 - Win/loss and proposal conversion by customer and company.
 - Rig utilisation and activity-window overlap detection.
-- Source-vs-GAD variance and override frequency by field/company.
+- Source-vs-GADA variance and override frequency by field/company.
 - Forward-looking demand heatmaps by basin and quarter.
 - Competitor positioning summaries with drill-through to source evidence.
 
-Analytics should be read-only and built on stable activity IDs, explicit date ranges and documented aggregation rules. Avoid mixing GAD review status with source status in headline metrics.
+Analytics should be read-only and built on stable activity IDs, explicit date ranges and documented aggregation rules. Avoid mixing GADA review status with source status in headline metrics.
 
 ## 6. Deployment & operations (Phase 2)
 
@@ -93,4 +93,4 @@ Analytics should be read-only and built on stable activity IDs, explicit date ra
 - Define retention for raw source payloads and audit logs.
 - Provide export/delete workflows for user-requested data handling.
 - Record data-quality rules (required dimensions, valid service offerings, date sanity).
-- Keep the “never auto-delete GAD activities” rule explicit in integration policy and tests.
+- Keep the "never auto-delete GADA activities" rule explicit in integration policy and tests.

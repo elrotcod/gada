@@ -1,4 +1,4 @@
-"""FastAPI entrypoint for Global Aurvin Drilling Gantt (GAD)."""
+"""FastAPI entrypoint for Global Aurvin Drilling Activity (GADA)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ async def lifespan(_: FastAPI):
         db = SessionLocal()
         try:
             if seed_if_empty(db):
-                logger.info("Seeded GAD reference and Australia sample data")
+                logger.info("Seeded GADA reference and Australia sample data")
         except Exception:  # pragma: no cover - depends on local DB state
             logger.exception(
                 "Seed skipped. Has 'alembic upgrade head' been run and is "
@@ -43,7 +43,7 @@ def create_app() -> FastAPI:
         version=__version__,
         description=(
             "Operational drilling activity planning and competitive-intelligence "
-            "foundation. GAD is an independent multi-user web application; it "
+            "foundation. GADA is an independent multi-user web application; it "
             "does not modify or depend on ADI source code."
         ),
         lifespan=lifespan,
@@ -94,7 +94,7 @@ def create_app() -> FastAPI:
     @application.get("/", include_in_schema=False)
     def root() -> dict:
         return {
-            "name": "Global Aurvin Drilling Gantt",
+            "name": "Global Aurvin Drilling Activity",
             "version": __version__,
             "docs": "/docs",
             "health": f"{settings.api_prefix}/health",

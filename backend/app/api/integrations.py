@@ -42,7 +42,7 @@ def enqueue_incoming(
     """Accept an ADI/external change candidate.
 
     The response marks duplicate_detected when Source System + External Source ID
-    already maps to a GAD activity. That activity is the update target; a second
-    GAD activity is never created for the same key.
+    already maps to a GADA activity. That activity is the update target; a second
+    GADA activity is never created for the same key.
     """
     return service.create_incoming(db, payload)

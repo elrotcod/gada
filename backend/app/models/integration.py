@@ -2,7 +2,7 @@
 
 Phase 1 only prepares the structures/endpoints. No ADI call is made. A future
 worker will read queue items, resolve conflicts against field overrides, and
-apply changes; removals from a source must never delete a GAD activity.
+apply changes; removals from a source must never delete a GADA activity.
 """
 
 from __future__ import annotations

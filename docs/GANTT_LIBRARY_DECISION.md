@@ -2,7 +2,7 @@
 
 ## Decision
 
-GAD uses a **tailored React/SVG/CSS timeline renderer** rather than a third-party Gantt package.
+GADA uses a **tailored React/SVG/CSS timeline renderer** rather than a third-party Gantt package.
 
 ## Options considered
 
@@ -11,9 +11,9 @@ GAD uses a **tailored React/SVG/CSS timeline renderer** rather than a third-part
 | `@svar-ui/react-gantt` 2.8.5 | MIT | Credible MIT option, but the required visual model would need custom templates for company consolidation, notes beneath bars and grouping. Adds a dependency for behaviour we still have to customise. |
 | `wx-react-gantt` (legacy) | GPLv3 | Rejected. GPLv3 is unsuitable for an independent commercial product without legal review. |
 | Commercial Gantt suites | Paid | Rejected for Phase 1. No paid library without explicit approval. |
-| Custom React/SVG/CSS renderer | GAD-owned | Chosen. Direct control over company-coloured bars, service labels, notes, grouping, sticky hierarchy labels and filtering. |
+| Custom React/SVG/CSS renderer | GADA-owned | Chosen. Direct control over company-coloured bars, service labels, notes, grouping, sticky hierarchy labels and filtering. |
 
-## Why a custom renderer fits GAD
+## Why a custom renderer fits GADA
 
 The core requirement is not a generic project Gantt. It is an **operational service-company timeline**:
 
@@ -38,14 +38,14 @@ Most libraries model rows as tasks with dependencies and would require replacing
 
 ## Trade-offs accepted
 
-- GAD owns the timeline code and must maintain it.
+- GADA owns the timeline code and must maintain it.
 - No built-in dependency arrows, critical path, baselines or resource levelling. These are not Phase 1 requirements.
 - More custom accessibility work than a mature library. Bars and row labels are keyboard-focusable and dialogs are labelled, but a full accessibility audit remains future work.
 - Print/export is not included in Phase 1.
 
 ## Revisit triggers
 
-Re-evaluate a library if GAD needs:
+Re-evaluate a library if GADA needs:
 
 - Dependency links, critical path or baselines.
 - Drag-to-create across arbitrary rows.

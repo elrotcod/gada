@@ -1,8 +1,8 @@
-# GAD — Global Aurvin Drilling Gantt
+# GADA — Global Aurvin Drilling Activity
 
-GAD is an independent, multi-user drilling activity planning application. It combines a hierarchical asset view (Region → Country → Customer → Rig → Project) with a company-coloured operational Gantt, built on a shared PostgreSQL database.
+GADA is an independent, multi-user drilling activity planning application. It combines a hierarchical asset view (Region → Country → Customer → Rig → Project) with a company-coloured operational Gantt, built on a shared PostgreSQL database. The Gantt is a core feature; the product is the drilling activity workspace.
 
-> **Phase 1 status:** working local MVP. GAD is a separate repository, source tree and database from ADI. It does not read, modify or depend on ADI source code.
+> **Phase 1 status:** working local MVP. GADA is a separate repository, source tree and database from ADI. It does not read, modify or depend on ADI source code.
 
 ## What Phase 1 includes
 
@@ -11,9 +11,9 @@ GAD is an independent, multi-user drilling activity planning application. It com
 - **Timeline controls:** Week, Month, Quarter and Year views, zoom, horizontal scrolling, today marker and sticky labels/headers.
 - **Editing:** create, edit and delete activity windows; drag bars to move and drag handles to resize; optimistic date updates with rollback on failure.
 - **Notes beneath bars:** operational context is visible directly under each bar.
-- **Search and filters:** free-text search plus GAD status, service company and service type filters.
+- **Search and filters:** free-text search plus GADA status, service company and service type filters.
 - **Company directory:** OFI, SLB, Halliburton, Geolog and Baker Hughes are seeded with the requested colours; users can add companies, change colours, choose services and deactivate companies safely.
-- **Hybrid source model:** Source System, External Source ID, Last Synced At, Source Version, source status/confidence, GAD Activity ID, sync status and field-level override tracking.
+- **Hybrid source model:** Source System, External Source ID, Last Synced At, Source Version, source status/confidence, GADA Activity ID (`gad_activity_id`, `GAD-` prefix retained for compatibility), sync status and field-level override tracking.
 - **Prepared ADI integration:** inbound queue endpoint, unique `Source System + External Source ID`, duplicate detection and conflict-aware foundations. No outbound ADI connection is active.
 - **Responsive UI:** desktop, laptop and tablet layouts, with a mobile off-canvas navigation drawer and bottom-sheet dialogs.
 

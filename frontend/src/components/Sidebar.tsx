@@ -415,7 +415,7 @@ export function Sidebar({
             </div>
           </div>
           <div className="sidebar-note">
-            GAD is an independent multi-user web application. ADI never
+            GADA is an independent multi-user web application. ADI never
             overwrites locally verified fields.
           </div>
         </div>

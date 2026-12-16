@@ -157,7 +157,7 @@ export function Toolbar({
                 status: event.target.value as ActivityStatus | "",
               })
             }
-            aria-label="Filter by GAD status"
+            aria-label="Filter by GADA status"
           >
             <option value="">All statuses</option>
             {bootstrap.activity_statuses.map((status) => (

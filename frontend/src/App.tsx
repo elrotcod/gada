@@ -96,7 +96,7 @@ function BootScreen() {
           <span className="brand-bar brand-bar-2" />
           <span className="brand-bar brand-bar-3" />
         </div>
-        <span className="eyebrow">Global Aurvin Drilling Gantt</span>
+        <span className="eyebrow">Global Aurvin Drilling Activity</span>
         <h1>Loading the operational plan</h1>
         <p>Connecting to the shared PostgreSQL workspace…</p>
         <span className="spinner spinner-lg" aria-label="Loading" />
@@ -118,7 +118,7 @@ function BootError({ message, onRetry }: BootErrorProps) {
           <AlertIcon width={26} height={26} />
         </span>
         <span className="eyebrow">Connection problem</span>
-        <h1>GAD could not reach the workspace</h1>
+        <h1>GADA could not reach the workspace</h1>
         <p>{message}</p>
         <p className="boot-hint">
           Confirm PostgreSQL is running and the FastAPI service is available on

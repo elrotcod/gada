@@ -325,7 +325,7 @@ def seed_if_empty(db: Session) -> bool:
             code="MANUAL",
             name="Manual input",
             kind=SourceKind.MANUAL,
-            description="Activity windows entered directly in GAD",
+            description="Activity windows entered directly in GADA",
             is_enabled=True,
         ),
         "ADI": SourceSystem(

@@ -1,12 +1,12 @@
-# GAD Architecture
+# GADA Architecture
 
 ## 1. Principles
 
-1. **Independent product.** GAD has its own repository, backend, frontend, schema and migrations. It never imports, edits or reads ADI source code.
+1. **Independent product.** GADA has its own repository, backend, frontend, schema and migrations. It never imports, edits or reads ADI source code.
 2. **Shared, multi-user data.** The operational plan is centralised in PostgreSQL so multiple browser users see the same plan. Phase 1 runs locally; the same architecture is deployment-ready for a future VPS/cloud PostgreSQL instance.
-3. **Browser-first.** GAD is a responsive web application, not a desktop/Electron/Tauri app.
-4. **Local truth is preserved.** A source may propose changes, but manually verified GAD fields are recorded as overrides and are never silently replaced.
-5. **GAD status is separate from source status.** `CONFIRMED / PLANNED / PROPOSED / WATCHLIST` is GAD's review workflow. `source_status` is free text owned by the upstream system.
+3. **Browser-first.** GADA is a responsive web application, not a desktop/Electron/Tauri app.
+4. **Local truth is preserved.** A source may propose changes, but manually verified GADA fields are recorded as overrides and are never silently replaced.
+5. **GADA status is separate from source status.** `CONFIRMED / PLANNED / PROPOSED / WATCHLIST` is GADA's review workflow. `source_status` is free text owned by the upstream system.
 
 ## 2. System context
 
@@ -50,7 +50,7 @@ Phase 1 has no outbound ADI calls and no background sync worker. The queue and s
 
 ### Gantt rendering decision
 
-GAD uses a tailored React/SVG/CSS timeline instead of a third-party Gantt component. The required one-company-one-bar grouping, service labels inside bars, notes beneath bars, custom company colours and hierarchy filtering would all require custom templates in a library. See [`GANTT_LIBRARY_DECISION.md`](GANTT_LIBRARY_DECISION.md).
+GADA uses a tailored React/SVG/CSS timeline instead of a third-party Gantt component. The required one-company-one-bar grouping, service labels inside bars, notes beneath bars, custom company colours and hierarchy filtering would all require custom templates in a library. See [`GANTT_LIBRARY_DECISION.md`](GANTT_LIBRARY_DECISION.md).
 
 The renderer uses:
 
@@ -122,11 +122,11 @@ Activity windows also store all five dimension IDs directly. This denormalisatio
 
 ### Activity window
 
-Core fields: `gad_activity_id`, title, five hierarchy dimensions, service company, start/end date, GAD review status and notes.
+Core fields: `gad_activity_id`, title, five hierarchy dimensions, service company, start/end date, GADA review status and notes.
 
 Source fields: source system, external source ID, source status, confidence, URL, version, raw payload, observed time, last synced time, removed time, sync status, manual-verification flag.
 
-`GAD-XXXXXXXXXX` identifiers are generated for new activities. Seed rows use readable `GAD-AU####` / `GAD-ADI#######` identifiers.
+`GAD-XXXXXXXXXX` identifiers (legacy prefix retained) are generated for new activities. Seed rows use readable `GAD-AU####` / `GAD-ADI#######` identifiers.
 
 ### Overrides
 
@@ -149,7 +149,7 @@ A future sync worker must consult this table and refuse to overwrite an active o
 
 `source_systems` registers `MANUAL`, `ADI`, `EXTERNAL_API` and `EXCEL_IMPORT`. `incoming_activities` stores source key, event type (`UPSERT`/`REMOVED`), payload, source version/URL, timestamps, queue status, duplicate flags, applied/duplicate activity references and error text.
 
-Duplicate detection checks whether the source key already maps to a GAD activity and marks the queue item accordingly; it never creates a second activity for the same key.
+Duplicate detection checks whether the source key already maps to a GADA activity and marks the queue item accordingly; it never creates a second activity for the same key.
 
 ## 6. Security posture (Phase 1)
 

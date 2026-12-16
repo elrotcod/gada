@@ -42,7 +42,7 @@ def main() -> None:
     env["DATABASE_URL"] = database_url
     env.setdefault("AUTO_SEED", "true")
 
-    print(f"GAD development PostgreSQL: {database_url}", flush=True)
+    print(f"GADA development PostgreSQL: {database_url}", flush=True)
     subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],
         cwd=BACKEND_DIR,

@@ -29,8 +29,8 @@ export function Header({
             <span className="brand-bar brand-bar-3" />
           </div>
           <div className="brand-copy">
-            <strong>Global Aurvin Drilling Gantt</strong>
-            <span>Activity window planning · GAD</span>
+            <strong>Global Aurvin Drilling Activity</strong>
+            <span>Activity window planning · GADA</span>
           </div>
         </div>
       </div>

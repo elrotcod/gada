@@ -580,7 +580,7 @@ export function ActivityModal({
   async function handleDelete() {
     if (!activity || deleting || saving) return;
     const confirmed = window.confirm(
-      `Delete ${activity.gad_activity_id} — “${activity.title}” from GAD?\n\n` +
+      `Delete ${activity.gad_activity_id} — “${activity.title}” from GADA?\n\n` +
         "This removes the activity window from the shared plan. " +
         "It never deletes data from the source system.",
     );
@@ -608,7 +608,7 @@ export function ActivityModal({
       description={
         activity
           ? `${activity.gad_activity_id} · ${activity.service_company.name}`
-          : "One service company produces one GAD bar, scoped by the services it provides."
+          : "One service company produces one GADA bar, scoped by the services it provides."
       }
       footer={
         <>
@@ -656,7 +656,7 @@ export function ActivityModal({
       >
         <div className="form-summary">
           <span className="form-summary-id">
-            {activity ? activity.gad_activity_id : "GAD activity · new"}
+            {activity ? activity.gad_activity_id : "GADA activity · new"}
           </span>
           <span>{dateSummary ?? "Choose a start and end date"}</span>
           {activity && (
@@ -680,7 +680,7 @@ export function ActivityModal({
             <span className="section-index">01</span>
             <div>
               <h3>Window details</h3>
-              <p>Review status is GAD-owned and independent of source status.</p>
+              <p>Review status is GADA-owned and independent of source status.</p>
             </div>
           </div>
           <div className="form-grid">
@@ -697,7 +697,7 @@ export function ActivityModal({
               />
             </label>
             <label className="field">
-              <span>GAD review status</span>
+              <span>GADA review status</span>
               <select
                 value={form.status}
                 onChange={(event) =>
@@ -957,7 +957,7 @@ export function ActivityModal({
             <div>
               <h3>Source &amp; traceability</h3>
               <p>
-                Manual windows are GAD-owned. Sourced windows retain their
+                Manual windows are GADA-owned. Sourced windows retain their
                 external identity while local edits are captured as overrides.
               </p>
             </div>
@@ -1050,7 +1050,7 @@ export function ActivityModal({
           <div className="form-callout">
             <AlertIcon width={17} height={17} />
             <p>
-              GAD never auto-deletes activities when ADI or another source stops
+              GADA never auto-deletes activities when ADI or another source stops
               reporting. A unique Source System + External Source ID prevents
               duplicates, and locally verified fields are preserved.
             </p>
@@ -1060,7 +1060,7 @@ export function ActivityModal({
             <div className="trace-card">
               <div className="trace-grid">
                 <div>
-                  <span>GAD activity ID</span>
+                  <span>GADA activity ID</span>
                   <strong>{activity.gad_activity_id}</strong>
                 </div>
                 <div>
@@ -1121,7 +1121,7 @@ export function ActivityModal({
                             <em>Source</em> {displayValue(override.source_value)}
                           </span>
                           <span>
-                            <em>GAD</em> {displayValue(override.override_value)}
+                            <em>GADA</em> {displayValue(override.override_value)}
                           </span>
                         </div>
                       </li>

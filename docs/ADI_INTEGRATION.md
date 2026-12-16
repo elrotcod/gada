@@ -1,6 +1,6 @@
 # ADI Integration Contract (Prepared, Not Connected)
 
-GAD is designed to ingest ADI and other external sources without coupling to ADI's codebase. Phase 1 provides the contract, storage and duplicate detection. **No outbound ADI request is made and no sync worker is running.**
+GADA is designed to ingest ADI and other external sources without coupling to ADI's codebase. Phase 1 provides the contract, storage and duplicate detection. **No outbound ADI request is made and no sync worker is running.**
 
 ## 1. Identity
 
@@ -10,9 +10,9 @@ Every sourced activity has:
 | --- | --- |
 | `source_system_code` | Source registry key, e.g. `ADI` |
 | `external_source_id` | Stable identifier in the source system |
-| `gad_activity_id` | GAD-owned stable identifier |
+| `gad_activity_id` | GADA-owned stable identifier (legacy field name retained) |
 | `source_version` | Source revision/etag/version string |
-| `source_status` | Source-owned status text, separate from GAD review status |
+| `source_status` | Source-owned status text, separate from GADA review status |
 | `source_confidence` | Optional 0–1 confidence |
 | `source_url` | Optional deep link |
 | `source_observed_at` | When the source observed the data |
@@ -20,7 +20,7 @@ Every sourced activity has:
 | `source_removed_at` | When the source stopped reporting/removed it |
 | `sync_status` | `MANUAL`, `SYNCED`, `PENDING_REVIEW`, `OVERRIDDEN`, `CONFLICT`, `STALE`, `ERROR` |
 
-The database enforces a unique `(source_system_id, external_source_id)` pair. A source key maps to **at most one** GAD activity.
+The database enforces a unique `(source_system_id, external_source_id)` pair. A source key maps to **at most one** GADA activity.
 
 ## 2. Inbound queue endpoint
 
@@ -61,7 +61,7 @@ Response: `201 Created` with the queue item, including:
 
 - `status: "PENDING"` (no worker applies it in Phase 1)
 - `duplicate_detected`
-- `duplicate_of_activity_id` when the source key already maps to a GAD activity
+- `duplicate_of_activity_id` when the source key already maps to a GADA activity
 
 Identical pending events (same source key, payload and version) are idempotent and return the existing queue row.
 
@@ -78,7 +78,7 @@ When `INTEGRATION_API_KEY` is set, all `/integrations/*` routes require the head
 
 The queue stores the raw payload without forcing a schema on the source. A future apply worker should map:
 
-| Source payload key | GAD target |
+| Source payload key | GADA target |
 | --- | --- |
 | `region_code` | `regions.code` |
 | `country_code` | `countries.code` |
@@ -89,21 +89,21 @@ The queue stores the raw payload without forcing a schema on the source. A futur
 | `service_type_codes` | `activity_service_types` via `service_types.code` |
 | `start_date`, `end_date` | activity dates |
 | `title`, `notes` | display fields |
-| source `status` | `source_status` (never GAD `status`) |
+| source `status` | `source_status` (never GADA `status`) |
 
 If a referenced dimension is missing, the queue item should move to `ERROR` or a review state; it must not invent hierarchy records silently.
 
 ## 4. Conflict resolution policy
 
-1. **Match by source key first.** Never create a second GAD activity for the same `(source, external id)`.
-2. **Create once.** If the key is new and mapping succeeds, create a GAD activity with `sync_status = PENDING_REVIEW` (or `SYNCED` when the source explicitly confirms a successful sync).
+1. **Match by source key first.** Never create a second GADA activity for the same `(source, external id)`.
+2. **Create once.** If the key is new and mapping succeeds, create a GADA activity with `sync_status = PENDING_REVIEW` (or `SYNCED` when the source explicitly confirms a successful sync).
 3. **Respect overrides.** For each tracked field, check `activity_field_overrides`. If an override exists, keep the local value, retain the new source evidence, and leave `sync_status = OVERRIDDEN`.
 4. **Apply non-overridden fields.** Update fields without overrides; set `last_synced_at`, `source_version`, `source_observed_at` and source metadata.
 5. **Surface conflicts.** If a source value contradicts a locally verified value in a way the policy cannot resolve automatically, set `sync_status = CONFLICT` and require review. Do not silently overwrite.
-6. **Removal never deletes.** A source `REMOVED` event or a source that stops reporting must set `source_removed_at` / `STALE` and preserve the GAD activity. GAD activities are deleted only by an explicit GAD user action.
+6. **Removal never deletes.** A source `REMOVED` event or a source that stops reporting must set `source_removed_at` / `STALE` and preserve the GADA activity. GADA activities are deleted only by an explicit GADA user action.
 7. **Idempotency.** Replayed events should be deduplicated by source key + version/payload before applying.
 
-Tracked override fields currently include title, hierarchy dimensions, service company, dates, GAD review status, notes and service types.
+Tracked override fields currently include title, hierarchy dimensions, service company, dates, GADA review status, notes and service types.
 
 ## 5. Example queue write
 
@@ -158,5 +158,5 @@ A worker should run as a separate process from the API, use the same PostgreSQL 
 - Outbound calls to ADI.
 - Automatic queue application.
 - Source credential storage in the database.
-- Deletion propagation from ADI to GAD.
+- Deletion propagation from ADI to GADA.
 - Real-time push to browsers.

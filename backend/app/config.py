@@ -9,7 +9,7 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 
 class Settings(BaseSettings):
-    app_name: str = "Global Aurvin Drilling Gantt API"
+    app_name: str = "Global Aurvin Drilling Activity API"
     api_prefix: str = "/api/v1"
     environment: str = "development"
 
@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     auto_seed: bool = True
 
     # When set, every /integrations route requires the X-API-Key header.
-    # Leave empty during local development; always set it before exposing GAD.
+    # Leave empty during local development; always set it before exposing GADA.
     integration_api_key: str = ""
 
     model_config = SettingsConfigDict(

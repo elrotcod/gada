@@ -70,7 +70,7 @@ def create_incoming(
     if existing_event is not None and existing_event.payload == payload.payload:
         return existing_event
 
-    # Source System + External Source ID is the GAD-wide idempotency key.
+    # Source System + External Source ID is the GADA-wide idempotency key.
     # An existing activity is flagged and linked; it must be updated, never
     # inserted a second time. Removals never delete it.
     existing_activity = db.scalar(

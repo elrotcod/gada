@@ -1,6 +1,6 @@
-"""Shared enumerations for GAD.
+"""Shared enumerations for GADA.
 
-The GAD review status is deliberately separate from any source/ADI status.
+The GADA review status is deliberately separate from any source/ADI status.
 Source status is stored as free text on each activity so an upstream system can
 change its vocabulary without forcing a migration of the operational model.
 """
