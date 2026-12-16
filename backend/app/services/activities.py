@@ -169,7 +169,11 @@ def _get_source_system(db: Session, code: str) -> SourceSystem:
 
 
 def _get_service_types(
-    db: Session, service_type_ids: list[int], companies: list[ServiceCompany]
+    db: Session,
+    service_type_ids: list[int],
+    companies: list[ServiceCompany],
+    *,
+    existing_type_ids: set[int] | None = None,
 ) -> list[ServiceType]:
     ids = sorted(set(service_type_ids))
     if not ids:
@@ -189,7 +193,11 @@ def _get_service_types(
             "The selected service companies have no configured service types. "
             "Configure the company directory first."
         )
-    missing = sorted(set(ids) - offered)
+    # Existing activity links are preserved even when a company no longer
+    # offers that service type. They stay visible and removable in the UI;
+    # only newly introduced unoffered types are rejected.
+    grandfathered = set(existing_type_ids or ())
+    missing = sorted(set(ids) - offered - grandfathered)
     if missing:
         names = ", ".join(
             service_type.code
@@ -541,17 +549,24 @@ def update_activity(
     )
 
     # Determine final service types.
+    existing_type_ids = {
+        service_type.id for service_type in activity.service_types
+    }
     if "service_type_ids" in update_data:
         if payload.service_type_ids is None:
             raise ValidationError("service_type_ids cannot be null")
         service_types = _get_service_types(
-            db, payload.service_type_ids, companies
+            db,
+            payload.service_type_ids,
+            companies,
+            existing_type_ids=existing_type_ids,
         )
     elif company_changed:
         service_types = _get_service_types(
             db,
             [service_type.id for service_type in activity.service_types],
             companies,
+            existing_type_ids=existing_type_ids,
         )
     else:
         service_types = list(activity.service_types)
@@ -635,9 +650,20 @@ def update_activity(
         setattr(activity, field, new_value)
 
     # Keep the activity aligned with verified rig/customer/project relations.
+    # Assign the relationship objects as well: the session has
+    # expire_on_commit=False, so stale relationship attributes would otherwise
+    # survive an FK-only update into the response.
+    activity.region_id = region.id
+    activity.country_id = country.id
+    activity.rig_id = rig.id
     activity.customer_id = customer.id if customer else None
     activity.project_id = project.id if project else None
     activity.service_company_id = company.id
+    activity.region = region
+    activity.country = country
+    activity.customer = customer
+    activity.rig = rig
+    activity.project = project
 
     # Service type changes are tracked as one logical field.
     old_type_ids = sorted(service_type.id for service_type in activity.service_types)

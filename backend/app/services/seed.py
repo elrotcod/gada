@@ -997,10 +997,12 @@ EXISTING_RIG_DETAILS = {
             "Legacy%20VAL/11022026-Fleet-Status-Report_FINAL.pdf"
         ),
         "status": VerificationStatus.VERIFIED,
+        "is_active": False,
         "notes": (
             "Valaris fleet status (2 Nov 2026) reports VALARIS MS-1 sold for "
             "recycling. The sample record is retained for historical activity "
-            "context; is_active was not changed automatically."
+            "context; is_active is set to false to reflect the reported "
+            "disposal."
         ),
     },
     "NI-1": {
@@ -1353,6 +1355,9 @@ def seed_master_data(db: Session) -> bool:
         rig_changed = False
         if rig.rig_owner_id is None and owner is not None:
             rig.rig_owner_id = owner.id
+            rig_changed = True
+        if "is_active" in details and rig.is_active != details["is_active"]:
+            rig.is_active = details["is_active"]
             rig_changed = True
         rig_changed |= _enrich_verification(
             rig,

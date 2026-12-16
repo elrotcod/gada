@@ -10,6 +10,7 @@ import { api } from "./api";
 import { VIEW_CONFIG } from "./ganttUtils";
 import { ActivityModal } from "./components/ActivityModal";
 import { CompanyManager } from "./components/CompanyManager";
+import { MasterDataManager } from "./components/MasterDataManager";
 import { GanttChart } from "./components/GanttChart";
 import { Header } from "./components/Header";
 import { Sidebar } from "./components/Sidebar";
@@ -154,6 +155,7 @@ function App() {
     activity: Activity | null;
   }>({ open: false, activity: null });
   const [companyManagerOpen, setCompanyManagerOpen] = useState(false);
+  const [masterDataOpen, setMasterDataOpen] = useState(false);
 
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [refreshToken, setRefreshToken] = useState(0);
@@ -371,6 +373,7 @@ function App() {
       <Header
         onNewActivity={openNewActivity}
         onManageCompanies={() => setCompanyManagerOpen(true)}
+        onManageMasterData={() => setMasterDataOpen(true)}
         onToggleSidebar={() => setSidebarOpen(true)}
       />
 
@@ -460,6 +463,14 @@ function App() {
         open={companyManagerOpen}
         bootstrap={bootstrap}
         onClose={() => setCompanyManagerOpen(false)}
+        onChanged={refreshAfterMutation}
+        onToast={pushToast}
+      />
+
+      <MasterDataManager
+        open={masterDataOpen}
+        bootstrap={bootstrap}
+        onClose={() => setMasterDataOpen(false)}
         onChanged={refreshAfterMutation}
         onToast={pushToast}
       />

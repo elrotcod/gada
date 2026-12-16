@@ -11,16 +11,20 @@ from __future__ import annotations
 
 import re
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import Country, Customer, Rig, RigOwner
+from app.models import ActivityWindow, Country, Customer, Project, Rig, RigOwner
 from app.models.companies import ServiceType
 from app.schemas import (
     CustomerCreate,
+    CustomerUpdate,
+    ProjectCreate,
+    ProjectUpdate,
     RigCreate,
     RigOwnerCreate,
+    RigUpdate,
     ServiceTypeCreate,
 )
 from app.services.errors import ConflictError, NotFoundError, ValidationError
@@ -62,6 +66,23 @@ def _duplicate_name(db: Session, model, name: str, *, current_id: int | None = N
     return db.scalar(stmt)
 
 
+def _duplicate_code(db: Session, model, code: str, *, current_id: int | None = None):
+    stmt = select(model).where(func.lower(model.code) == code.strip().lower())
+    if current_id is not None:
+        stmt = stmt.where(model.id != current_id)
+    return db.scalar(stmt)
+
+
+def _apply_verification(record, data: dict) -> None:
+    for field in ("website", "source_url", "notes"):
+        if field in data:
+            setattr(record, field, _clean(data[field]))
+    if "verification_status" in data:
+        record.verification_status = data["verification_status"]
+    if "last_verified_at" in data:
+        record.last_verified_at = data["last_verified_at"]
+
+
 def _require_country(db: Session, country_id: int | None) -> Country | None:
     if country_id is None:
         return None
@@ -87,6 +108,75 @@ def _require_owner(db: Session, owner_id: int | None) -> RigOwner | None:
     if owner is None:
         raise ValidationError("Rig owner not found")
     return owner
+
+
+def _require_rig(db: Session, rig_id: int | None) -> Rig:
+    if rig_id is None:
+        raise ValidationError("Rig is required")
+    rig = db.get(Rig, rig_id)
+    if rig is None:
+        raise ValidationError("Rig not found")
+    return rig
+
+
+def _require_project(db: Session, project_id: int) -> Project:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise NotFoundError("Project not found")
+    return project
+
+
+def _validate_project_links(
+    db: Session, rig_id: int | None, customer_id: int | None
+) -> tuple[Rig, Customer]:
+    rig = _require_rig(db, rig_id)
+    customer = _require_customer(db, customer_id)
+    if customer is None:
+        raise ValidationError("Customer is required")
+    if customer.country_id != rig.country_id:
+        raise ValidationError(
+            "Project customer does not belong to the selected rig country"
+        )
+    if rig.customer_id is not None and rig.customer_id != customer.id:
+        raise ValidationError("Project customer must match the rig's linked customer")
+    return rig, customer
+
+
+def _rig_has_references(db: Session, rig_id: int) -> bool:
+    project_count = db.scalar(
+        select(func.count(Project.id)).where(Project.rig_id == rig_id)
+    )
+    activity_count = db.scalar(
+        select(func.count(ActivityWindow.id)).where(
+            ActivityWindow.rig_id == rig_id
+        )
+    )
+    return bool(project_count or activity_count)
+
+
+def _customer_has_references(db: Session, customer_id: int) -> bool:
+    rig_count = db.scalar(
+        select(func.count(Rig.id)).where(Rig.customer_id == customer_id)
+    )
+    project_count = db.scalar(
+        select(func.count(Project.id)).where(Project.customer_id == customer_id)
+    )
+    activity_count = db.scalar(
+        select(func.count(ActivityWindow.id)).where(
+            ActivityWindow.customer_id == customer_id
+        )
+    )
+    return bool(rig_count or project_count or activity_count)
+
+
+def _project_has_activities(db: Session, project_id: int) -> bool:
+    return bool(
+        db.scalar(
+            select(func.count(ActivityWindow.id)).where(
+                ActivityWindow.project_id == project_id
+            )
+        )
+    )
 
 
 def _verification_values(payload) -> dict:
@@ -184,7 +274,7 @@ def create_customer(db: Session, payload: CustomerCreate) -> Customer:
     code = (payload.code or "").strip() or _slug(
         db, Customer, name, max_length=32
     )
-    if db.scalar(select(Customer).where(Customer.code == code)) is not None:
+    if _duplicate_code(db, Customer, code) is not None:
         raise ConflictError(f"Customer code '{code}' already exists.")
     customer = Customer(
         code=code,
@@ -206,6 +296,60 @@ def get_customer(db: Session, customer_id: int) -> Customer:
     customer = db.get(Customer, customer_id)
     if customer is None:
         raise NotFoundError("Customer not found")
+    return customer
+
+
+def update_customer(
+    db: Session, customer_id: int, payload: CustomerUpdate
+) -> Customer:
+    customer = get_customer(db, customer_id)
+    data = payload.model_dump(exclude_unset=True)
+
+    if "name" in data:
+        name = (data["name"] or "").strip()
+        if not name:
+            raise ValidationError("Customer name is required")
+        existing = _duplicate_name(
+            db, Customer, name, current_id=customer.id
+        )
+        if existing is not None:
+            raise ConflictError(
+                f"A customer/operator named '{existing.name}' already exists "
+                f"(code {existing.code})."
+            )
+        customer.name = name
+
+    if "code" in data and data["code"] is not None:
+        code = data["code"].strip()
+        if code:
+            if _duplicate_code(
+                db, Customer, code, current_id=customer.id
+            ) is not None:
+                raise ConflictError(f"Customer code '{code}' already exists.")
+            customer.code = code
+
+    if "country_id" in data:
+        if data["country_id"] is None:
+            raise ValidationError("Country is required")
+        _require_country(db, data["country_id"])
+        if data["country_id"] != customer.country_id:
+            if _customer_has_references(db, customer.id):
+                raise ConflictError(
+                    "This customer/operator has linked rigs, projects or "
+                    "activities. Its country cannot be changed; deactivate it "
+                    "instead."
+                )
+            customer.country_id = data["country_id"]
+
+    if "is_active" in data and data["is_active"] is not None:
+        customer.is_active = data["is_active"]
+
+    _apply_verification(customer, data)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ConflictError("Customer conflicts with an existing record.") from exc
     return customer
 
 
@@ -268,7 +412,7 @@ def create_rig(db: Session, payload: RigCreate) -> Rig:
     code = (payload.code or "").strip() or _slug(
         db, Rig, name, max_length=48
     )
-    if db.scalar(select(Rig).where(Rig.code == code)) is not None:
+    if _duplicate_code(db, Rig, code) is not None:
         raise ConflictError(f"Rig code '{code}' already exists.")
 
     rig = Rig(
@@ -290,14 +434,216 @@ def create_rig(db: Session, payload: RigCreate) -> Rig:
     except IntegrityError as exc:
         db.rollback()
         raise ConflictError("Rig conflicts with an existing record.") from exc
-    return rig
+    return get_rig(db, rig.id)
 
 
 def get_rig(db: Session, rig_id: int) -> Rig:
-    rig = db.get(Rig, rig_id)
+    rig = db.scalar(
+        select(Rig)
+        .options(selectinload(Rig.rig_owner))
+        .where(Rig.id == rig_id)
+    )
     if rig is None:
         raise NotFoundError("Rig not found")
     return rig
+
+
+def update_rig(db: Session, rig_id: int, payload: RigUpdate) -> Rig:
+    rig = get_rig(db, rig_id)
+    data = payload.model_dump(exclude_unset=True)
+
+    new_country_id = data.get("country_id", rig.country_id)
+    if new_country_id is None:
+        raise ValidationError("Country is required")
+    _require_country(db, new_country_id)
+
+    new_customer_id = data.get("customer_id", rig.customer_id)
+    customer = _require_customer(db, new_customer_id)
+    if customer is not None and customer.country_id != new_country_id:
+        raise ValidationError(
+            "Customer does not belong to the selected rig country"
+        )
+
+    new_owner_id = data.get("rig_owner_id", rig.rig_owner_id)
+    _require_owner(db, new_owner_id)
+
+    if (
+        new_country_id != rig.country_id
+        or new_customer_id != rig.customer_id
+    ) and _rig_has_references(db, rig.id):
+        raise ConflictError(
+            "This rig has linked projects or activities. Its country and "
+            "customer cannot be changed; deactivate it instead."
+        )
+
+    if "name" in data:
+        name = (data["name"] or "").strip()
+        if not name:
+            raise ValidationError("Rig name is required")
+        existing = db.scalar(
+            select(Rig).where(
+                Rig.name.ilike(name),
+                Rig.country_id == new_country_id,
+                Rig.id != rig.id,
+            )
+        )
+        if existing is not None:
+            raise ConflictError(
+                f"A rig named '{existing.name}' already exists in this country "
+                f"(code {existing.code})."
+            )
+        rig.name = name
+
+    if "code" in data and data["code"] is not None:
+        code = data["code"].strip()
+        if code:
+            if _duplicate_code(db, Rig, code, current_id=rig.id) is not None:
+                raise ConflictError(f"Rig code '{code}' already exists.")
+            rig.code = code
+
+    rig.country_id = new_country_id
+    rig.customer_id = new_customer_id
+    rig.rig_owner_id = new_owner_id
+    for field in ("contractor", "rig_type", "location"):
+        if field in data:
+            setattr(rig, field, _clean(data[field]))
+    if "water_depth_ft" in data:
+        rig.water_depth_ft = data["water_depth_ft"]
+    if "is_active" in data and data["is_active"] is not None:
+        rig.is_active = data["is_active"]
+    _apply_verification(rig, data)
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ConflictError("Rig conflicts with an existing record.") from exc
+    return get_rig(db, rig.id)
+
+
+# ---------------------------------------------------------------------------
+# Projects
+# ---------------------------------------------------------------------------
+
+
+def list_projects(
+    db: Session,
+    *,
+    q: str | None = None,
+    rig_id: int | None = None,
+    customer_id: int | None = None,
+) -> list[Project]:
+    stmt = select(Project)
+    if rig_id:
+        stmt = stmt.where(Project.rig_id == rig_id)
+    if customer_id:
+        stmt = stmt.where(Project.customer_id == customer_id)
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(Project.name.ilike(like), Project.code.ilike(like))
+        )
+    return list(db.scalars(stmt.order_by(Project.name)).all())
+
+
+def get_project(db: Session, project_id: int) -> Project:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise NotFoundError("Project not found")
+    return project
+
+
+def create_project(db: Session, payload: ProjectCreate) -> Project:
+    rig, _ = _validate_project_links(db, payload.rig_id, payload.customer_id)
+
+    name = payload.name.strip()
+    existing = _duplicate_name(db, Project, name)
+    if existing is not None:
+        raise ConflictError(
+            f"A project named '{existing.name}' already exists "
+            f"(code {existing.code})."
+        )
+    code = (payload.code or "").strip() or _slug(
+        db, Project, name, max_length=48
+    )
+    if _duplicate_code(db, Project, code) is not None:
+        raise ConflictError(f"Project code '{code}' already exists.")
+
+    project = Project(
+        code=code,
+        name=name,
+        rig_id=rig.id,
+        customer_id=payload.customer_id,
+        description=_clean(payload.description),
+        is_active=payload.is_active,
+    )
+    db.add(project)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ConflictError("Project conflicts with an existing record.") from exc
+    return project
+
+
+def update_project(
+    db: Session, project_id: int, payload: ProjectUpdate
+) -> Project:
+    project = _require_project(db, project_id)
+    data = payload.model_dump(exclude_unset=True)
+
+    new_rig_id = data.get("rig_id", project.rig_id)
+    new_customer_id = data.get("customer_id", project.customer_id)
+    if new_customer_id is None:
+        raise ValidationError("Customer is required")
+    rig, _ = _validate_project_links(db, new_rig_id, new_customer_id)
+
+    structural_change = (
+        new_rig_id != project.rig_id
+        or new_customer_id != project.customer_id
+    )
+    if structural_change and _project_has_activities(db, project.id):
+        raise ConflictError(
+            "This project has activity windows. Its rig and customer cannot be "
+            "changed; deactivate it instead."
+        )
+
+    if "name" in data:
+        name = (data["name"] or "").strip()
+        if not name:
+            raise ValidationError("Project name is required")
+        existing = _duplicate_name(
+            db, Project, name, current_id=project.id
+        )
+        if existing is not None:
+            raise ConflictError(
+                f"A project named '{existing.name}' already exists "
+                f"(code {existing.code})."
+            )
+        project.name = name
+
+    if "code" in data and data["code"] is not None:
+        code = data["code"].strip()
+        if code:
+            if _duplicate_code(
+                db, Project, code, current_id=project.id
+            ) is not None:
+                raise ConflictError(f"Project code '{code}' already exists.")
+            project.code = code
+
+    project.rig_id = rig.id
+    project.customer_id = new_customer_id
+    if "description" in data:
+        project.description = _clean(data["description"])
+    if "is_active" in data and data["is_active"] is not None:
+        project.is_active = data["is_active"]
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ConflictError("Project conflicts with an existing record.") from exc
+    return project
 
 
 # ---------------------------------------------------------------------------

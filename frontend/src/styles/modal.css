@@ -410,6 +410,26 @@
   color: var(--gold);
 }
 
+.service-chip-flag {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(180, 83, 9, 0.14);
+  color: #b45309;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.service-chip.selected .service-chip-flag {
+  background: rgba(242, 183, 5, 0.22);
+  color: var(--gold);
+}
+
+.service-group-legacy .service-group-label {
+  color: #b45309;
+}
+
 /* ------------------------------------------------------------------ */
 /* Source trace & overrides                                            */
 /* ------------------------------------------------------------------ */

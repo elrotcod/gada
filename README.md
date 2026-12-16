@@ -13,7 +13,8 @@ GADA is an independent, multi-user drilling activity planning application. It co
 - **Notes beneath bars:** operational context is visible directly under each bar.
 - **Search and filters:** free-text search plus GADA status, service company and service type filters.
 - **Master directories:** drilling rigs, customers/operators, rig owners/drilling contractors, oilfield service companies and service types. Records carry a website, source URL, verification status (`VERIFIED`, `PARTIALLY_VERIFIED`, `UNVERIFIED`) and last-verified date.
-- **Searchable master selectors:** the New Activity form searches rigs by name/owner/contractor/type/location, searches customers/operators, supports multiple service companies per activity and validates selected services against the union of those companies' configured offerings.
+- **Master data management:** a **Master data** header dialog manages Customers / operators, Rigs and Projects in dedicated tabs with searchable lists, Add/Edit, explicit Activate/Deactivate and duplicate-name/code protection. Master records are never deleted; edits that would break existing rig/project/activity links are rejected by the API.
+- **Searchable master selectors:** the New and Edit Activity form searches customers/operators, rigs (name/owner/contractor/type/location) and projects (name/code/description), retains currently linked records on edit, supports multiple service companies per activity and validates selected services against the union of those companies' configured offerings.
 - **Controlled quick-add:** add a customer, rig or company from inside the form. New records default to `UNVERIFIED`, and the backend rejects duplicate names instead of silently forking the directory.
 - **Hybrid source model:** Source System, External Source ID, Last Synced At, Source Version, source status/confidence, GADA Activity ID (`gad_activity_id`, `GAD-` prefix retained for compatibility), sync status and field-level override tracking.
 - **Prepared ADI integration:** inbound queue endpoint, unique `Source System + External Source ID`, duplicate detection and conflict-aware foundations. No outbound ADI connection is active.
@@ -93,7 +94,7 @@ npm run build
 npm run lint
 ```
 
-Current validation result: **backend 12/12 tests passing; frontend production build passing** (one upstream Starlette/httpx deprecation warning and non-blocking oxlint style warnings).
+Current validation result: **backend 21/21 tests passing; frontend production build passing** (one upstream Starlette/httpx deprecation warning and non-blocking oxlint style warnings).
 
 ## API surface
 
@@ -109,12 +110,16 @@ Current validation result: **backend 12/12 tests passing; frontend production bu
 | PATCH/DELETE | `/api/v1/companies/{id}` | Update colours/services or delete safely |
 | GET/POST | `/api/v1/rig-owners` | Rig owners / drilling contractors (search by `q`, `country_id`) |
 | GET/POST | `/api/v1/customers` | Customers / operators (search by `q`, `country_id`) |
+| PATCH | `/api/v1/customers/{id}` | Update customer/operator details and active state (relationship-safe) |
 | GET/POST | `/api/v1/rigs` | Drilling rigs (search by `q`, `country_id`, `customer_id`, `rig_owner_id`) |
+| PATCH | `/api/v1/rigs/{id}` | Update drilling rig details and active state (relationship-safe) |
+| GET/POST | `/api/v1/projects` | Projects linked to a rig and customer (search by `q`, `rig_id`, `customer_id`) |
+| PATCH | `/api/v1/projects/{id}` | Update project details and active state (relationship-safe) |
 | GET/POST | `/api/v1/service-types` | Service taxonomy |
 | GET | `/api/v1/source-systems` | Registered sources |
 | GET/POST | `/api/v1/integrations/incoming` | Prepared ADI/external ingestion queue |
 
-Master `POST` endpoints return `409 Conflict` when a normalised duplicate name already exists. Activities accept `service_company_ids` for multiple companies while `service_company_id` remains the primary company.
+Master `POST` endpoints return `409 Conflict` when a normalised duplicate name already exists; customer, rig and project duplicate checks are case-insensitive for both names and codes. Activities accept `service_company_ids` for multiple companies while `service_company_id` remains the primary company. Customers, rigs and projects expose `PATCH` only (no delete endpoints), and relationship-breaking changes return `409`/`422` with a clear reason.
 
 Integration routes optionally require `X-API-Key` when `INTEGRATION_API_KEY` is configured.
 

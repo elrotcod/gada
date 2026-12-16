@@ -8,6 +8,8 @@ import type {
   Customer,
   CustomerPayload,
   Override,
+  Project,
+  ProjectPayload,
   Rig,
   RigOwner,
   RigOwnerPayload,
@@ -162,6 +164,12 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  updateCustomer: (id: number, payload: Partial<CustomerPayload>) =>
+    request<Customer>(`/customers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
   rigs: (
     params: {
       q?: string;
@@ -185,6 +193,40 @@ export const api = {
   createRig: (payload: RigPayload) =>
     request<Rig>("/rigs", {
       method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateRig: (id: number, payload: Partial<RigPayload>) =>
+    request<Rig>(`/rigs/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  projects: (
+    params: {
+      q?: string;
+      rigId?: number | null;
+      customerId?: number | null;
+    } = {},
+  ) => {
+    const search = new URLSearchParams();
+    if (params.q?.trim()) search.set("q", params.q.trim());
+    if (params.rigId != null) search.set("rig_id", String(params.rigId));
+    if (params.customerId != null)
+      search.set("customer_id", String(params.customerId));
+    const query = search.toString();
+    return request<Project[]>(`/projects${query ? `?${query}` : ""}`);
+  },
+
+  createProject: (payload: ProjectPayload) =>
+    request<Project>("/projects", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateProject: (id: number, payload: Partial<ProjectPayload>) =>
+    request<Project>(`/projects/${id}`, {
+      method: "PATCH",
       body: JSON.stringify(payload),
     }),
 

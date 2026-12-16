@@ -6,18 +6,21 @@ import { VerificationBadge } from "./VerificationBadge";
 interface CompanyMultiSelectProps {
   companies: Company[];
   selectedIds: number[];
+  primaryId?: number | null;
   onChange: (ids: number[]) => void;
   onCreate: () => void;
 }
 
 /**
- * Multi-company picker. The first selected company is the primary company that
- * owns the existing activity record; every selected company contributes a bar
- * to the Gantt and a union of allowed service types.
+ * Multi-company picker. The primary company is explicit (the stored
+ * service_company_id on an activity), not an array-position side effect.
+ * Every selected company contributes a bar to the Gantt and a union of
+ * allowed service types.
  */
 export function CompanyMultiSelect({
   companies,
   selectedIds,
+  primaryId,
   onChange,
   onCreate,
 }: CompanyMultiSelectProps) {
@@ -31,6 +34,7 @@ export function CompanyMultiSelect({
   const selected = selectedIds
     .map((id) => byId.get(id))
     .filter((company): company is Company => company != null);
+  const primary = primaryId ?? selectedIds[0] ?? null;
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -59,7 +63,7 @@ export function CompanyMultiSelect({
   return (
     <div className="company-multi">
       <div className="company-multi-selected">
-        {selected.map((company, index) => (
+        {selected.map((company) => (
           <span className="company-chip" key={company.id}>
             <span
               className="company-chip-swatch"
@@ -71,7 +75,7 @@ export function CompanyMultiSelect({
             <span className="company-chip-copy">
               <strong>{company.name}</strong>
               <em>
-                {index === 0
+                {company.id === primary
                   ? "Primary"
                   : `${company.service_types.length} service type${
                       company.service_types.length === 1 ? "" : "s"

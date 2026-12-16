@@ -10,11 +10,16 @@ from app.schemas import (
     CompanyUpdate,
     CustomerCreate,
     CustomerRef,
+    CustomerUpdate,
     HierarchyTree,
+    ProjectCreate,
+    ProjectRef,
+    ProjectUpdate,
     RigCreate,
     RigOwnerCreate,
     RigOwnerRef,
     RigRef,
+    RigUpdate,
     ServiceCompanyRead,
     ServiceTypeCreate,
     ServiceTypeRead,
@@ -121,6 +126,15 @@ def create_customer(payload: CustomerCreate, db: Session = Depends(get_db)):
     return master_service.create_customer(db, payload)
 
 
+@router.patch("/customers/{customer_id}", response_model=CustomerRef)
+def update_customer(
+    customer_id: int,
+    payload: CustomerUpdate,
+    db: Session = Depends(get_db),
+):
+    return master_service.update_customer(db, customer_id, payload)
+
+
 @router.get("/rigs", response_model=list[RigRef])
 def list_rigs(
     q: str | None = None,
@@ -141,6 +155,45 @@ def list_rigs(
 @router.post("/rigs", response_model=RigRef, status_code=status.HTTP_201_CREATED)
 def create_rig(payload: RigCreate, db: Session = Depends(get_db)):
     return master_service.create_rig(db, payload)
+
+
+@router.patch("/rigs/{rig_id}", response_model=RigRef)
+def update_rig(
+    rig_id: int,
+    payload: RigUpdate,
+    db: Session = Depends(get_db),
+):
+    return master_service.update_rig(db, rig_id, payload)
+
+
+@router.get("/projects", response_model=list[ProjectRef])
+def list_projects(
+    q: str | None = None,
+    rig_id: int | None = None,
+    customer_id: int | None = None,
+    db: Session = Depends(get_db),
+):
+    return master_service.list_projects(
+        db, q=q, rig_id=rig_id, customer_id=customer_id
+    )
+
+
+@router.post(
+    "/projects",
+    response_model=ProjectRef,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_project(payload: ProjectCreate, db: Session = Depends(get_db)):
+    return master_service.create_project(db, payload)
+
+
+@router.patch("/projects/{project_id}", response_model=ProjectRef)
+def update_project(
+    project_id: int,
+    payload: ProjectUpdate,
+    db: Session = Depends(get_db),
+):
+    return master_service.update_project(db, project_id, payload)
 
 
 @router.get("/source-systems")

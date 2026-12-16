@@ -229,6 +229,8 @@ def build_bootstrap(db: Session) -> BootstrapResponse:
                 name=p.name,
                 rig_id=p.rig_id,
                 customer_id=p.customer_id,
+                description=p.description,
+                is_active=p.is_active,
             )
             for p in projects
         ],

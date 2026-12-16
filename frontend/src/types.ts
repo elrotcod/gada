@@ -79,7 +79,7 @@ export interface Country extends EntityRef {
 }
 export interface Customer extends EntityRef, VerificationFields {
   country_id: number;
-  is_active?: boolean;
+  is_active: boolean;
 }
 export interface RigOwner extends EntityRef, VerificationFields {
   country_id: number | null;
@@ -99,6 +99,8 @@ export interface Rig extends EntityRef, VerificationFields {
 export interface Project extends EntityRef {
   rig_id: number;
   customer_id: number;
+  description: string | null;
+  is_active: boolean;
 }
 
 export interface Activity {
@@ -266,6 +268,15 @@ export interface RigOwnerPayload extends MasterVerificationPayload {
   name: string;
   code?: string | null;
   country_id?: number | null;
+  is_active?: boolean;
+}
+
+export interface ProjectPayload {
+  name: string;
+  code?: string | null;
+  rig_id: number;
+  customer_id: number;
+  description?: string | null;
   is_active?: boolean;
 }
 

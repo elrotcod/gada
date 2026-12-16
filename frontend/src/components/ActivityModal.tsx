@@ -54,6 +54,7 @@ interface Hierarchy {
 interface FormState extends Hierarchy {
   title: string;
   companyIds: number[];
+  primaryCompanyId: number | null;
   serviceTypeIds: number[];
   startDate: string;
   endDate: string;
@@ -246,6 +247,7 @@ function buildCreateForm(
     ...hierarchy,
     title: "",
     companyIds: company ? [company.id] : [],
+    primaryCompanyId: company?.id ?? null,
     serviceTypeIds:
       company && company.service_types.length > 0
         ? [company.service_types[0].id]
@@ -275,6 +277,7 @@ function buildEditForm(activity: Activity): FormState {
       activity.service_companies?.length > 0
         ? activity.service_companies.map((company) => company.id)
         : [activity.service_company_id],
+    primaryCompanyId: activity.service_company_id,
     serviceTypeIds: activity.service_types.map((type) => type.id),
     startDate: activity.start_date,
     endDate: activity.end_date,
@@ -425,7 +428,12 @@ export function ActivityModal({
         .filter((company): company is Company => company != null),
     [refs.companies, form.companyIds],
   );
-  const selectedCompany = selectedCompanies[0] ?? null;
+  const selectedCompany =
+    selectedCompanies.find(
+      (company) => company.id === form.primaryCompanyId,
+    ) ??
+    selectedCompanies[0] ??
+    null;
   const offeredTypes = useMemo(() => {
     const byId = new Map<number, ServiceType>();
     for (const company of selectedCompanies) {
@@ -433,6 +441,13 @@ export function ActivityModal({
     }
     return [...byId.values()];
   }, [selectedCompanies]);
+  const legacyTypes = useMemo(() => {
+    const offered = new Set(offeredTypes.map((type) => type.id));
+    return form.serviceTypeIds
+      .filter((id) => !offered.has(id))
+      .map((id) => refs.service_types.find((type) => type.id === id))
+      .filter((type): type is ServiceType => type != null);
+  }, [form.serviceTypeIds, offeredTypes, refs.service_types]);
   const groupedTypes = refs.service_groups
     .map((group) => ({
       group,
@@ -447,62 +462,105 @@ export function ActivityModal({
     refs.customers.find((customer) => customer.id === form.customerId) ?? null;
   const selectedProject =
     refs.projects.find((project) => project.id === form.projectId) ?? null;
-  const customerOptions = useMemo<SearchOption[]>(
-    () =>
-      customers.map((customer) => ({
-        id: customer.id,
-        label: customer.name,
-        hint: customer.code,
-        searchText: customer.code,
-        badge: (
-          <VerificationBadge
-            status={customer.verification_status}
-            title={
-              customer.source_url
-                ? `Source: ${customer.source_url}`
-                : "No source URL recorded"
-            }
-          />
-        ),
-      })),
-    [customers],
-  );
-  const rigOptions = useMemo<SearchOption[]>(
-    () =>
-      rigs.map((rig) => ({
-        id: rig.id,
-        label: rig.name,
-        hint: [
-          rig.rig_owner?.name ?? "Owner not recorded",
-          rig.rig_type,
-          rig.location,
-        ]
-          .filter(Boolean)
-          .join(" · "),
-        searchText: [
-          rig.code,
-          rig.contractor,
-          rig.rig_owner?.name,
-          rig.rig_type,
-          rig.location,
-          refs.customers.find((customer) => customer.id === rig.customer_id)
-            ?.name,
-        ]
-          .filter(Boolean)
-          .join(" "),
-        badge: (
-          <VerificationBadge
-            status={rig.verification_status}
-            title={
-              rig.source_url
-                ? `Source: ${rig.source_url}`
-                : "No source URL recorded"
-            }
-          />
-        ),
-      })),
-    [rigs, refs.customers],
-  );
+  const customerOptions = useMemo<SearchOption[]>(() => {
+    const list = [...customers];
+    if (
+      selectedCustomer &&
+      !list.some((customer) => customer.id === selectedCustomer.id)
+    ) {
+      list.push(selectedCustomer);
+    }
+    return list.map((customer) => ({
+      id: customer.id,
+      label: customer.name,
+      hint: [customer.code, customer.is_active === false ? "Inactive" : null]
+        .filter(Boolean)
+        .join(" · "),
+      searchText: [
+        customer.code,
+        customer.is_active === false ? "inactive" : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      badge: (
+        <VerificationBadge
+          status={customer.verification_status}
+          title={
+            customer.source_url
+              ? `Source: ${customer.source_url}`
+              : "No source URL recorded"
+          }
+        />
+      ),
+    }));
+  }, [customers, selectedCustomer]);
+  const rigOptions = useMemo<SearchOption[]>(() => {
+    const list = [...rigs];
+    if (selectedRig && !list.some((rig) => rig.id === selectedRig.id)) {
+      list.push(selectedRig);
+    }
+    return list.map((rig) => ({
+      id: rig.id,
+      label: rig.name,
+      hint: [
+        rig.rig_owner?.name ?? "Owner not recorded",
+        rig.rig_type,
+        rig.location,
+        rig.is_active === false ? "Inactive" : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      searchText: [
+        rig.code,
+        rig.contractor,
+        rig.rig_owner?.name,
+        rig.rig_type,
+        rig.location,
+        rig.is_active === false ? "inactive" : "",
+        refs.customers.find((customer) => customer.id === rig.customer_id)
+          ?.name,
+      ]
+        .filter(Boolean)
+        .join(" "),
+      badge: (
+        <VerificationBadge
+          status={rig.verification_status}
+          title={
+            rig.source_url
+              ? `Source: ${rig.source_url}`
+              : "No source URL recorded"
+          }
+        />
+      ),
+    }));
+  }, [rigs, selectedRig, refs.customers]);
+  const projectOptions = useMemo<SearchOption[]>(() => {
+    const list = [...projects];
+    if (
+      selectedProject &&
+      !list.some((project) => project.id === selectedProject.id)
+    ) {
+      list.push(selectedProject);
+    }
+    return list.map((project) => ({
+      id: project.id,
+      label: project.name,
+      hint: [
+        project.code,
+        project.is_active === false ? "Inactive" : null,
+        project.description,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      searchText: [
+        project.code,
+        project.description,
+        project.is_active === false ? "inactive" : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    }));
+  }, [projects, selectedProject]);
   const syncLabel =
     bootstrap.sync_statuses.find(
       (status) => status.value === activity?.sync_status,
@@ -593,6 +651,17 @@ export function ActivityModal({
   function changeCompanies(companyIds: number[]): void {
     setForm((previous) => {
       if (companyIds.length === 0) return previous;
+      const primaryCompanyId =
+        previous.primaryCompanyId != null &&
+        companyIds.includes(previous.primaryCompanyId)
+          ? previous.primaryCompanyId
+          : companyIds[0];
+      // Editing preserves every linked service type so nothing is silently
+      // removed when the company selection changes; legacy types stay
+      // visible and removable in the UI.
+      if (activity) {
+        return { ...previous, companyIds, primaryCompanyId };
+      }
       const offered = new Set(
         companyIds.flatMap(
           (id) =>
@@ -605,6 +674,7 @@ export function ActivityModal({
       return {
         ...previous,
         companyIds,
+        primaryCompanyId,
         serviceTypeIds:
           kept.length > 0
             ? kept
@@ -659,15 +729,22 @@ export function ActivityModal({
     } else {
       const company = record as Company;
       setForm((previous) => {
+        const companyIds = previous.companyIds.includes(company.id)
+          ? previous.companyIds
+          : [...previous.companyIds, company.id];
+        const primaryCompanyId =
+          previous.primaryCompanyId ?? companyIds[0] ?? null;
+        if (activity) {
+          return { ...previous, companyIds, primaryCompanyId };
+        }
         const offered = company.service_types.map((type) => type.id);
         const kept = previous.serviceTypeIds.filter((id) =>
           offered.includes(id),
         );
         return {
           ...previous,
-          companyIds: previous.companyIds.includes(company.id)
-            ? previous.companyIds
-            : [...previous.companyIds, company.id],
+          companyIds,
+          primaryCompanyId,
           serviceTypeIds:
             kept.length > 0
               ? kept
@@ -693,7 +770,14 @@ export function ActivityModal({
       return "Select at least one service type offered by the selected companies.";
     }
     const offered = new Set(offeredTypes.map((type) => type.id));
-    const unsupported = form.serviceTypeIds.filter((id) => !offered.has(id));
+    // Existing activity links (for example a retained "OTHER") remain valid
+    // even when the linked companies do not currently offer that type.
+    const retained = new Set(
+      activity?.service_types.map((type) => type.id) ?? [],
+    );
+    const unsupported = form.serviceTypeIds.filter(
+      (id) => !offered.has(id) && !retained.has(id),
+    );
     if (unsupported.length > 0) {
       return "One or more service types are not offered by the selected companies.";
     }
@@ -738,7 +822,7 @@ export function ActivityModal({
       customer_id: form.customerId,
       rig_id: form.rigId as number,
       project_id: form.projectId,
-      service_company_id: form.companyIds[0],
+      service_company_id: form.primaryCompanyId ?? form.companyIds[0],
       service_company_ids: form.companyIds,
       service_type_ids: form.serviceTypeIds,
       start_date: form.startDate,
@@ -1002,7 +1086,7 @@ export function ActivityModal({
                 placeholder={
                   form.countryId == null
                     ? "Select a country first"
-                    : customers.length === 0
+                    : customerOptions.length === 0
                       ? "No customers in this country"
                       : "Search customers or operators…"
                 }
@@ -1023,7 +1107,7 @@ export function ActivityModal({
                 placeholder={
                   form.countryId == null
                     ? "Select a country first"
-                    : rigs.length === 0
+                    : rigOptions.length === 0
                       ? "No rigs in this country"
                       : "Search rigs, owners or types…"
                 }
@@ -1037,30 +1121,25 @@ export function ActivityModal({
                 Search by rig, owner/contractor, type or location.
               </span>
             </div>
-            <label className="field">
-              <span>
-                Project <em>optional</em>
-              </span>
-              <select
-                value={form.projectId ?? ""}
-                onChange={(event) =>
-                  setField(
-                    "projectId",
-                    event.target.value ? Number(event.target.value) : null,
-                  )
+            <div className="field">
+              <SearchSelect
+                label="Project"
+                value={form.projectId}
+                options={projectOptions}
+                placeholder={
+                  form.rigId == null
+                    ? "Select a rig first"
+                    : projectOptions.length === 0
+                      ? "No project for rig"
+                      : "Search projects or codes…"
                 }
-                disabled={projects.length === 0}
-              >
-                <option value="">
-                  {projects.length === 0 ? "No project for rig" : "No project"}
-                </option>
-                {projects.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                disabled={form.rigId == null || projectOptions.length === 0}
+                onChange={(projectId) => setField("projectId", projectId)}
+              />
+              <span className="field-hint">
+                Optional. Projects linked to the selected drilling rig.
+              </span>
+            </div>
 
             {(selectedRig || selectedCustomer) && (
               <div className="field field-span-2 master-summary">
@@ -1163,13 +1242,14 @@ export function ActivityModal({
             <CompanyMultiSelect
               companies={refs.companies}
               selectedIds={form.companyIds}
+              primaryId={form.primaryCompanyId}
               onChange={(ids) => changeCompanies(ids)}
               onCreate={() => setQuickAdd("company")}
             />
             <span className="field-hint">
-              The first company is primary. Every selected company produces a
-              Gantt bar, and service types are validated against the union of
-              their configured offerings.
+              The stored primary company is preserved when editing. Every
+              selected company produces a Gantt bar, and service types are
+              validated against the union of their configured offerings.
             </span>
           </div>
 
@@ -1251,7 +1331,37 @@ export function ActivityModal({
                 </div>
               </div>
             ))}
-            {offeredTypes.length === 0 && (
+            {legacyTypes.length > 0 && (
+              <div className="service-group service-group-legacy">
+                <span className="service-group-label">
+                  Linked but not currently offered
+                </span>
+                <div className="service-chip-grid">
+                  {legacyTypes.map((type) => {
+                    const selected = form.serviceTypeIds.includes(type.id);
+                    return (
+                      <button
+                        key={type.id}
+                        type="button"
+                        className={`service-chip ${selected ? "selected" : ""}`}
+                        aria-pressed={selected}
+                        title="Retained from the activity's stored links. Click to remove it."
+                        onClick={() => toggleServiceType(type.id)}
+                      >
+                        <span className="service-chip-code">{type.code}</span>
+                        <span>{type.name}</span>
+                        <span className="service-chip-flag">not offered</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="field-hint">
+                  Retained from the activity's stored links. Click a selected
+                  chip to remove it.
+                </p>
+              </div>
+            )}
+            {offeredTypes.length === 0 && legacyTypes.length === 0 && (
               <p className="field-hint">
                 The selected companies have no services configured. Update the
                 company directory or add a service type.

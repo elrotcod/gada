@@ -1,14 +1,16 @@
-import { MenuIcon, PaletteIcon, PlusIcon } from "./icons";
+import { BuildingIcon, MenuIcon, PaletteIcon, PlusIcon } from "./icons";
 
 interface HeaderProps {
   onNewActivity: () => void;
   onManageCompanies: () => void;
+  onManageMasterData: () => void;
   onToggleSidebar: () => void;
 }
 
 export function Header({
   onNewActivity,
   onManageCompanies,
+  onManageMasterData,
   onToggleSidebar,
 }: HeaderProps) {
   return (
@@ -40,6 +42,14 @@ export function Header({
           <span className="workspace-dot" />
           Local workspace
         </span>
+        <button
+          type="button"
+          className="button button-ghost-light header-company-button"
+          onClick={onManageMasterData}
+        >
+          <BuildingIcon width={17} height={17} />
+          <span>Master data</span>
+        </button>
         <button
           type="button"
           className="button button-ghost-light header-company-button"

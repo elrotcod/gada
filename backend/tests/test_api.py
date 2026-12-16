@@ -450,3 +450,524 @@ def test_activity_supports_multiple_service_companies(client):
 
     removed = client.delete(f"/api/v1/activities/{body['id']}")
     assert removed.status_code == 204
+
+
+def test_existing_unoffered_service_type_remains_editable(client, sample_activities):
+    bootstrap = client.get("/api/v1/bootstrap").json()
+    companies = {company["id"]: company for company in bootstrap["companies"]}
+
+    target = None
+    offered: set[int] = set()
+    for activity in sample_activities:
+        activity_offered = {
+            service_type["id"]
+            for company_ref in activity["service_companies"]
+            for service_type in companies[company_ref["id"]]["service_types"]
+        }
+        if any(
+            service_type["id"] not in activity_offered
+            for service_type in activity["service_types"]
+        ):
+            target = activity
+            offered = activity_offered
+            break
+    assert target is not None, "expected a seeded activity with a retained type"
+
+    payload = {
+        "title": target["title"],
+        "region_id": target["region_id"],
+        "country_id": target["country_id"],
+        "customer_id": target["customer_id"],
+        "rig_id": target["rig_id"],
+        "project_id": target["project_id"],
+        "service_company_id": target["service_company_id"],
+        "service_company_ids": [c["id"] for c in target["service_companies"]],
+        "service_type_ids": [t["id"] for t in target["service_types"]],
+        "start_date": target["start_date"],
+        "end_date": target["end_date"],
+        "status": target["status"],
+        "notes": target["notes"],
+        "source_system_code": target["source_system"]["code"],
+        "external_source_id": target["external_source_id"],
+    }
+    saved = client.patch(f"/api/v1/activities/{target['id']}", json=payload)
+    assert saved.status_code == 200, saved.text
+    assert {t["code"] for t in saved.json()["service_types"]} == {
+        t["code"] for t in target["service_types"]
+    }
+
+    retained_ids = payload["service_type_ids"]
+    new_unoffered = next(
+        t
+        for t in bootstrap["service_types"]
+        if t["id"] not in offered and t["id"] not in retained_ids
+    )
+    rejected = client.patch(
+        f"/api/v1/activities/{target['id']}",
+        json={"service_type_ids": [*retained_ids, new_unoffered["id"]]},
+    )
+    assert rejected.status_code == 422
+    assert "does not offer" in rejected.json()["detail"]
+
+
+def test_update_preserves_primary_service_company(client):
+    bootstrap = client.get("/api/v1/bootstrap").json()
+    rig = next(item for item in bootstrap["rigs"] if item["code"] == "TO-SKYROS")
+    country = next(
+        item for item in bootstrap["countries"] if item["id"] == rig["country_id"]
+    )
+    slb = next(c for c in bootstrap["companies"] if c["code"] == "SLB")
+    weatherford = next(
+        c for c in bootstrap["companies"] if c["code"] == "WEATHERFORD"
+    )
+    mwd = next(t for t in bootstrap["service_types"] if t["code"] == "MWD")
+
+    created = client.post(
+        "/api/v1/activities",
+        json={
+            "title": "Primary company preservation test",
+            "region_id": country["region_id"],
+            "country_id": rig["country_id"],
+            "rig_id": rig["id"],
+            "service_company_id": weatherford["id"],
+            "service_company_ids": [slb["id"], weatherford["id"]],
+            "service_type_ids": [mwd["id"]],
+            "start_date": "2027-04-01",
+            "end_date": "2027-04-10",
+            "status": "PLANNED",
+        },
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["service_company_id"] == weatherford["id"]
+
+    reloaded = client.get(f"/api/v1/activities/{body['id']}").json()
+    assert reloaded["service_company_id"] == weatherford["id"]
+    # After reload the relationship is ordered by sort_order, so SLB (20)
+    # precedes Weatherford (60) even though Weatherford is primary.
+    assert reloaded["service_companies"][0]["code"] == "SLB"
+
+    saved = client.patch(
+        f"/api/v1/activities/{body['id']}",
+        json={
+            "notes": "edited after reload",
+            "service_company_id": reloaded["service_company_id"],
+            "service_company_ids": [
+                c["id"] for c in reloaded["service_companies"]
+            ],
+            "service_type_ids": [t["id"] for t in reloaded["service_types"]],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    after = saved.json()
+    assert after["service_company_id"] == weatherford["id"]
+    assert {c["code"] for c in after["service_companies"]} == {
+        "SLB",
+        "WEATHERFORD",
+    }
+
+    omitted = client.patch(
+        f"/api/v1/activities/{body['id']}",
+        json={"service_company_ids": [slb["id"], weatherford["id"]]},
+    )
+    assert omitted.status_code == 200, omitted.text
+    assert omitted.json()["service_company_id"] == weatherford["id"]
+
+    assert client.delete(f"/api/v1/activities/{body['id']}").status_code == 204
+
+
+def test_customer_directory_update_and_duplicate_guard(client):
+    bootstrap = client.get("/api/v1/bootstrap").json()
+    australia = next(c for c in bootstrap["countries"] if c["code"] == "AU")
+    other_country = next(
+        c for c in bootstrap["countries"] if c["id"] != australia["id"]
+    )
+
+    created = client.post(
+        "/api/v1/customers",
+        json={
+            "name": "UX Operator",
+            "code": "UX-OP",
+            "country_id": australia["id"],
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert created.status_code == 201, created.text
+    customer = created.json()
+    assert customer["is_active"] is True
+
+    updated = client.patch(
+        f"/api/v1/customers/{customer['id']}",
+        json={
+            "name": "UX Operator Updated",
+            "code": "UX-OP-2",
+            "website": "https://ux-operator.example",
+            "source_url": "https://ux-operator.example/about",
+            "verification_status": "VERIFIED",
+            "notes": "Updated through directory management",
+            "is_active": False,
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    body = updated.json()
+    assert body["name"] == "UX Operator Updated"
+    assert body["code"] == "UX-OP-2"
+    assert body["verification_status"] == "VERIFIED"
+    assert body["is_active"] is False
+
+    second = client.post(
+        "/api/v1/customers",
+        json={
+            "name": "UX Operator Two",
+            "country_id": australia["id"],
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert second.status_code == 201, second.text
+
+    duplicate_name = client.patch(
+        f"/api/v1/customers/{second.json()['id']}",
+        json={"name": "ux operator updated"},
+    )
+    assert duplicate_name.status_code == 409
+    duplicate_code = client.patch(
+        f"/api/v1/customers/{second.json()['id']}",
+        json={"code": "ux-op-2"},
+    )
+    assert duplicate_code.status_code == 409
+    duplicate_create = client.post(
+        "/api/v1/customers",
+        json={
+            "name": "ux operator updated",
+            "country_id": australia["id"],
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert duplicate_create.status_code == 409
+
+    linked_id = next(
+        rig["customer_id"]
+        for rig in bootstrap["rigs"]
+        if rig["customer_id"] is not None
+    )
+    blocked = client.patch(
+        f"/api/v1/customers/{linked_id}",
+        json={"country_id": other_country["id"]},
+    )
+    assert blocked.status_code == 409
+    assert "country cannot be changed" in blocked.json()["detail"]
+
+
+def test_rig_directory_update_and_relationship_guards(client, sample_activities):
+    bootstrap = client.get("/api/v1/bootstrap").json()
+    australia = next(c for c in bootstrap["countries"] if c["code"] == "AU")
+    owner = bootstrap["rig_owners"][0]
+    customer = next(
+        item
+        for item in bootstrap["customers"]
+        if item["country_id"] == australia["id"]
+    )
+    other_country = next(
+        c for c in bootstrap["countries"] if c["id"] != australia["id"]
+    )
+
+    created = client.post(
+        "/api/v1/rigs",
+        json={
+            "name": "UX Rig",
+            "code": "UX-RIG",
+            "country_id": australia["id"],
+            "customer_id": customer["id"],
+            "rig_owner_id": owner["id"],
+            "rig_type": "Land",
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert created.status_code == 201, created.text
+    rig = created.json()
+
+    updated = client.patch(
+        f"/api/v1/rigs/{rig['id']}",
+        json={
+            "name": "UX Rig Updated",
+            "code": "UX-RIG-2",
+            "rig_type": "Jack-up",
+            "contractor": owner["name"],
+            "location": "Offshore Western Australia",
+            "water_depth_ft": 300,
+            "is_active": False,
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    body = updated.json()
+    assert body["name"] == "UX Rig Updated"
+    assert body["code"] == "UX-RIG-2"
+    assert body["rig_type"] == "Jack-up"
+    assert body["water_depth_ft"] == 300
+    assert body["rig_owner"]["code"] == owner["code"]
+    assert body["is_active"] is False
+
+    second = client.post(
+        "/api/v1/rigs",
+        json={
+            "name": "UX Rig Two",
+            "country_id": australia["id"],
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert second.status_code == 201, second.text
+
+    duplicate_name = client.patch(
+        f"/api/v1/rigs/{second.json()['id']}",
+        json={"name": "ux rig updated"},
+    )
+    assert duplicate_name.status_code == 409
+    duplicate_code = client.patch(
+        f"/api/v1/rigs/{second.json()['id']}",
+        json={"code": "ux-rig-2"},
+    )
+    assert duplicate_code.status_code == 409
+    duplicate_create = client.post(
+        "/api/v1/rigs",
+        json={
+            "name": "ux rig updated",
+            "country_id": australia["id"],
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert duplicate_create.status_code == 409
+
+    linked_rig = next(
+        item
+        for item in bootstrap["rigs"]
+        if any(activity["rig_id"] == item["id"] for activity in sample_activities)
+    )
+    blocked_country = client.patch(
+        f"/api/v1/rigs/{linked_rig['id']}",
+        json={"country_id": other_country["id"], "customer_id": None},
+    )
+    assert blocked_country.status_code == 409
+    assert "linked projects or activities" in blocked_country.json()["detail"]
+
+
+def test_project_directory_update_and_duplicate_guard(client, sample_activities):
+    bootstrap = client.get("/api/v1/bootstrap").json()
+    australia = next(c for c in bootstrap["countries"] if c["code"] == "AU")
+    rig = next(
+        item
+        for item in bootstrap["rigs"]
+        if item["country_id"] == australia["id"] and item["customer_id"] is not None
+    )
+    customer = next(item for item in bootstrap["customers"] if item["id"] == rig["customer_id"])
+
+    created = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "UX Project",
+            "code": "UX-PROJ",
+            "rig_id": rig["id"],
+            "customer_id": customer["id"],
+            "description": "Initial scope",
+        },
+    )
+    assert created.status_code == 201, created.text
+    project = created.json()
+    assert project["description"] == "Initial scope"
+    assert project["is_active"] is True
+
+    updated = client.patch(
+        f"/api/v1/projects/{project['id']}",
+        json={
+            "name": "UX Project Updated",
+            "code": "UX-PROJ-2",
+            "description": "Updated scope",
+            "is_active": False,
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    body = updated.json()
+    assert body["name"] == "UX Project Updated"
+    assert body["code"] == "UX-PROJ-2"
+    assert body["description"] == "Updated scope"
+    assert body["is_active"] is False
+
+    second = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "UX Project Two",
+            "rig_id": rig["id"],
+            "customer_id": customer["id"],
+        },
+    )
+    assert second.status_code == 201, second.text
+
+    duplicate_name = client.patch(
+        f"/api/v1/projects/{second.json()['id']}",
+        json={"name": "ux project updated"},
+    )
+    assert duplicate_name.status_code == 409
+    duplicate_code = client.patch(
+        f"/api/v1/projects/{second.json()['id']}",
+        json={"code": "ux-proj-2"},
+    )
+    assert duplicate_code.status_code == 409
+    duplicate_create = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "ux project updated",
+            "rig_id": rig["id"],
+            "customer_id": customer["id"],
+        },
+    )
+    assert duplicate_create.status_code == 409
+
+    other_customer = client.post(
+        "/api/v1/customers",
+        json={
+            "name": "UX Mismatch Operator",
+            "country_id": australia["id"],
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert other_customer.status_code == 201, other_customer.text
+    mismatch = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "UX Project Mismatch",
+            "rig_id": rig["id"],
+            "customer_id": other_customer.json()["id"],
+        },
+    )
+    assert mismatch.status_code == 422
+    assert "must match" in mismatch.json()["detail"]
+
+    activity = next(
+        item for item in sample_activities if item["project_id"] is not None
+    )
+    project_with_activity = next(
+        item for item in bootstrap["projects"] if item["id"] == activity["project_id"]
+    )
+    new_rig = client.post(
+        "/api/v1/rigs",
+        json={
+            "name": "UX Project Guard Rig",
+            "country_id": australia["id"],
+            "customer_id": project_with_activity["customer_id"],
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert new_rig.status_code == 201, new_rig.text
+    blocked = client.patch(
+        f"/api/v1/projects/{project_with_activity['id']}",
+        json={"rig_id": new_rig.json()["id"]},
+    )
+    assert blocked.status_code == 409
+    assert "activity windows" in blocked.json()["detail"]
+
+
+def test_activity_links_can_be_changed_and_reloaded(client):
+    bootstrap = client.get("/api/v1/bootstrap").json()
+    australia = next(c for c in bootstrap["countries"] if c["code"] == "AU")
+    ofi = next(c for c in bootstrap["companies"] if c["code"] == "OFI")
+    ml = next(t for t in bootstrap["service_types"] if t["code"] == "ML")
+
+    customer_a = client.post(
+        "/api/v1/customers",
+        json={
+            "name": "UX Activity Customer A",
+            "country_id": australia["id"],
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    customer_b = client.post(
+        "/api/v1/customers",
+        json={
+            "name": "UX Activity Customer B",
+            "country_id": australia["id"],
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert customer_a.status_code == 201 and customer_b.status_code == 201
+    a_id, b_id = customer_a.json()["id"], customer_b.json()["id"]
+
+    rig_a = client.post(
+        "/api/v1/rigs",
+        json={
+            "name": "UX Activity Rig A",
+            "country_id": australia["id"],
+            "customer_id": a_id,
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    rig_b = client.post(
+        "/api/v1/rigs",
+        json={
+            "name": "UX Activity Rig B",
+            "country_id": australia["id"],
+            "customer_id": b_id,
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert rig_a.status_code == 201 and rig_b.status_code == 201
+    rig_a_id, rig_b_id = rig_a.json()["id"], rig_b.json()["id"]
+
+    project_a = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "UX Activity Project A",
+            "rig_id": rig_a_id,
+            "customer_id": a_id,
+        },
+    )
+    project_b = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "UX Activity Project B",
+            "rig_id": rig_b_id,
+            "customer_id": b_id,
+        },
+    )
+    assert project_a.status_code == 201 and project_b.status_code == 201
+
+    created = client.post(
+        "/api/v1/activities",
+        json={
+            "title": "UX activity link editing",
+            "region_id": australia["region_id"],
+            "country_id": australia["id"],
+            "customer_id": a_id,
+            "rig_id": rig_a_id,
+            "project_id": project_a.json()["id"],
+            "service_company_id": ofi["id"],
+            "service_company_ids": [ofi["id"]],
+            "service_type_ids": [ml["id"]],
+            "start_date": "2027-05-01",
+            "end_date": "2027-05-10",
+            "status": "PLANNED",
+        },
+    )
+    assert created.status_code == 201, created.text
+    activity_id = created.json()["id"]
+
+    changed = client.patch(
+        f"/api/v1/activities/{activity_id}",
+        json={
+            "customer_id": b_id,
+            "rig_id": rig_b_id,
+            "project_id": project_b.json()["id"],
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    body = changed.json()
+    assert body["customer_id"] == b_id
+    assert body["customer"]["name"] == "UX Activity Customer B"
+    assert body["rig_id"] == rig_b_id
+    assert body["rig"]["id"] == rig_b_id
+    assert body["project_id"] == project_b.json()["id"]
+    assert body["project"]["name"] == "UX Activity Project B"
+
+    reloaded = client.get(f"/api/v1/activities/{activity_id}").json()
+    assert reloaded["customer_id"] == b_id
+    assert reloaded["rig_id"] == rig_b_id
+    assert reloaded["project_id"] == project_b.json()["id"]
+    assert client.delete(f"/api/v1/activities/{activity_id}").status_code == 204

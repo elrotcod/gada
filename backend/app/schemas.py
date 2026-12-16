@@ -50,10 +50,12 @@ class CountryRef(EntityRef):
 
 class CustomerRef(EntityRef, VerificationRead):
     country_id: int
+    is_active: bool = True
 
 
 class RigOwnerRef(EntityRef, VerificationRead):
     country_id: int | None = None
+    is_active: bool = True
 
 
 class RigRef(EntityRef, VerificationRead):
@@ -71,6 +73,8 @@ class RigRef(EntityRef, VerificationRead):
 class ProjectRef(EntityRef):
     rig_id: int
     customer_id: int
+    description: str | None = None
+    is_active: bool = True
 
 
 class ServiceTypeRead(ORMModel):
@@ -339,6 +343,24 @@ class RigUpdate(VerificationInput):
     rig_type: str | None = Field(default=None, max_length=80)
     location: str | None = Field(default=None, max_length=200)
     water_depth_ft: int | None = Field(default=None, ge=0, le=20000)
+    is_active: bool | None = None
+
+
+class ProjectCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    code: str | None = Field(default=None, max_length=48)
+    rig_id: int
+    customer_id: int
+    description: str | None = Field(default=None, max_length=2000)
+    is_active: bool = True
+
+
+class ProjectUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    code: str | None = Field(default=None, max_length=48)
+    rig_id: int | None = None
+    customer_id: int | None = None
+    description: str | None = Field(default=None, max_length=2000)
     is_active: bool | None = None
 
 
