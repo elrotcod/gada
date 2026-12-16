@@ -13,6 +13,7 @@ from app.enums import (
     QueueStatus,
     ServiceGroup,
     SyncStatus,
+    VerificationStatus,
 )
 
 
@@ -31,6 +32,14 @@ class EntityRef(ORMModel):
     name: str
 
 
+class VerificationRead(BaseModel):
+    website: str | None = None
+    source_url: str | None = None
+    verification_status: VerificationStatus = VerificationStatus.UNVERIFIED
+    last_verified_at: datetime | None = None
+    notes: str | None = None
+
+
 class RegionRef(EntityRef):
     pass
 
@@ -39,13 +48,24 @@ class CountryRef(EntityRef):
     region_id: int
 
 
-class CustomerRef(EntityRef):
+class CustomerRef(EntityRef, VerificationRead):
     country_id: int
 
 
-class RigRef(EntityRef):
-    customer_id: int
+class RigOwnerRef(EntityRef, VerificationRead):
+    country_id: int | None = None
+
+
+class RigRef(EntityRef, VerificationRead):
+    customer_id: int | None = None
     country_id: int
+    rig_owner_id: int | None = None
+    rig_owner: RigOwnerRef | None = None
+    contractor: str | None = None
+    rig_type: str | None = None
+    location: str | None = None
+    water_depth_ft: int | None = None
+    is_active: bool = True
 
 
 class ProjectRef(EntityRef):
@@ -60,9 +80,12 @@ class ServiceTypeRead(ORMModel):
     group: ServiceGroup
     sort_order: int
     is_active: bool
+    source_url: str | None = None
+    verification_status: VerificationStatus = VerificationStatus.UNVERIFIED
+    last_verified_at: datetime | None = None
 
 
-class ServiceCompanyRead(ORMModel):
+class ServiceCompanyRead(ORMModel, VerificationRead):
     id: int
     code: str
     name: str
@@ -71,6 +94,7 @@ class ServiceCompanyRead(ORMModel):
     text_color: str
     is_active: bool
     sort_order: int
+    hq_country_id: int | None = None
     service_types: list[ServiceTypeRead] = Field(default_factory=list)
     activity_count: int = 0
 
@@ -103,9 +127,9 @@ class ActivityRead(ORMModel):
 
     region_id: int
     country_id: int
-    customer_id: int
+    customer_id: int | None = None
     rig_id: int
-    project_id: int
+    project_id: int | None = None
     service_company_id: int
 
     start_date: date
@@ -115,10 +139,11 @@ class ActivityRead(ORMModel):
 
     region: RegionRef
     country: CountryRef
-    customer: CustomerRef
+    customer: CustomerRef | None = None
     rig: RigRef
-    project: ProjectRef
+    project: ProjectRef | None = None
     service_company: ServiceCompanyRead
+    service_companies: list[ServiceCompanyRead] = Field(default_factory=list)
     service_types: list[ServiceTypeRead] = Field(default_factory=list)
 
     source_system: SourceSystemRead
@@ -142,10 +167,11 @@ class ActivityCreate(BaseModel):
     title: str | None = Field(default=None, max_length=240)
     region_id: int
     country_id: int
-    customer_id: int
+    customer_id: int | None = None
     rig_id: int
-    project_id: int
-    service_company_id: int
+    project_id: int | None = None
+    service_company_id: int | None = None
+    service_company_ids: list[int] = Field(default_factory=list)
     service_type_ids: list[int] = Field(min_length=1)
     start_date: date
     end_date: date
@@ -169,6 +195,14 @@ class ActivityCreate(BaseModel):
             raise ValueError("end_date must be on or after start_date")
         return self
 
+    @model_validator(mode="after")
+    def check_companies(self) -> ActivityCreate:
+        if self.service_company_id is None and not self.service_company_ids:
+            raise ValueError(
+                "service_company_id or service_company_ids is required"
+            )
+        return self
+
 
 class ActivityUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=240)
@@ -178,6 +212,7 @@ class ActivityUpdate(BaseModel):
     rig_id: int | None = None
     project_id: int | None = None
     service_company_id: int | None = None
+    service_company_ids: list[int] | None = None
     service_type_ids: list[int] | None = None
     start_date: date | None = None
     end_date: date | None = None
@@ -230,6 +265,96 @@ class CompanyUpdate(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Master directory create / update
+# ---------------------------------------------------------------------------
+
+
+class VerificationInput(BaseModel):
+    website: str | None = Field(default=None, max_length=500)
+    source_url: str | None = Field(default=None, max_length=1000)
+    verification_status: VerificationStatus = VerificationStatus.UNVERIFIED
+    last_verified_at: datetime | None = None
+    notes: str | None = None
+
+    @model_validator(mode="after")
+    def verified_requires_evidence(self) -> VerificationInput:
+        if (
+            self.verification_status == VerificationStatus.VERIFIED
+            and not (self.source_url or self.website)
+        ):
+            raise ValueError(
+                "A VERIFIED record requires a source_url or website as evidence"
+            )
+        return self
+
+
+class RigOwnerCreate(VerificationInput):
+    name: str = Field(min_length=1, max_length=160)
+    code: str | None = Field(default=None, max_length=48)
+    country_id: int | None = None
+    is_active: bool = True
+
+
+class RigOwnerUpdate(VerificationInput):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    code: str | None = Field(default=None, max_length=48)
+    country_id: int | None = None
+    is_active: bool | None = None
+
+
+class CustomerCreate(VerificationInput):
+    name: str = Field(min_length=1, max_length=160)
+    code: str | None = Field(default=None, max_length=32)
+    country_id: int
+    is_active: bool = True
+
+
+class CustomerUpdate(VerificationInput):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    code: str | None = Field(default=None, max_length=32)
+    country_id: int | None = None
+    is_active: bool | None = None
+
+
+class RigCreate(VerificationInput):
+    name: str = Field(min_length=1, max_length=160)
+    code: str | None = Field(default=None, max_length=48)
+    country_id: int
+    customer_id: int | None = None
+    rig_owner_id: int | None = None
+    contractor: str | None = Field(default=None, max_length=160)
+    rig_type: str | None = Field(default=None, max_length=80)
+    location: str | None = Field(default=None, max_length=200)
+    water_depth_ft: int | None = Field(default=None, ge=0, le=20000)
+    is_active: bool = True
+
+
+class RigUpdate(VerificationInput):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    code: str | None = Field(default=None, max_length=48)
+    country_id: int | None = None
+    customer_id: int | None = None
+    rig_owner_id: int | None = None
+    contractor: str | None = Field(default=None, max_length=160)
+    rig_type: str | None = Field(default=None, max_length=80)
+    location: str | None = Field(default=None, max_length=200)
+    water_depth_ft: int | None = Field(default=None, ge=0, le=20000)
+    is_active: bool | None = None
+
+
+class ServiceTypeCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    code: str | None = Field(default=None, max_length=32)
+    group: ServiceGroup = ServiceGroup.OTHERS
+    description: str | None = Field(default=None, max_length=255)
+    sort_order: int = 100
+    is_active: bool = True
+    source_url: str | None = Field(default=None, max_length=1000)
+    verification_status: VerificationStatus = VerificationStatus.UNVERIFIED
+    last_verified_at: datetime | None = None
+
+
+# ---------------------------------------------------------------------------
 # Hybrid navigation / bootstrap
 # ---------------------------------------------------------------------------
 
@@ -267,6 +392,7 @@ class BootstrapResponse(BaseModel):
     countries: list[CountryRef]
     customers: list[CustomerRef]
     rigs: list[RigRef]
+    rig_owners: list[RigOwnerRef] = Field(default_factory=list)
     projects: list[ProjectRef]
     companies: list[ServiceCompanyRead]
     service_types: list[ServiceTypeRead]

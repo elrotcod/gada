@@ -33,6 +33,21 @@ class ServiceGroup(str, Enum):
     OTHERS = "OTHERS"
 
 
+class VerificationStatus(str, Enum):
+    """Confidence in a master record, based on public evidence.
+
+    VERIFIED records are supported by an authoritative source captured in
+    ``source_url``. PARTIALLY VERIFIED records have a credible identity but one
+    or more attributes (location, contract, ownership) remain unconfirmed.
+    UNVERIFIED records are retained samples or placeholders and must not be
+    treated as operational fact.
+    """
+
+    VERIFIED = "VERIFIED"
+    PARTIALLY_VERIFIED = "PARTIALLY_VERIFIED"
+    UNVERIFIED = "UNVERIFIED"
+
+
 class QueueStatus(str, Enum):
     PENDING = "PENDING"
     APPLIED = "APPLIED"

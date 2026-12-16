@@ -250,9 +250,14 @@ function GanttRow({
             <EditIcon width={13} height={13} />
           </span>
         </div>
-        <span className="row-subtitle" title={`${activity.rig.name} · ${activity.project.name}`}>
+        <span
+          className="row-subtitle"
+          title={[activity.rig.name, activity.project?.name, activity.customer?.name]
+            .filter(Boolean)
+            .join(" · ")}
+        >
           {activity.rig.name} <span className="row-subtitle-sep">·</span>{" "}
-          {activity.project.name}
+          {activity.project?.name ?? activity.customer?.name ?? "Unassigned project"}
         </span>
         <div className="row-badges">
           <StatusBadge status={activity.status} />
@@ -338,12 +343,21 @@ export function GanttChart({
 
   const groups = useMemo(() => {
     const byCompany = new Map<number, Activity[]>();
+    const companyById = new Map<number, Company>();
     for (const activity of activities) {
-      const list = byCompany.get(activity.service_company_id) ?? [];
-      list.push(activity);
-      byCompany.set(activity.service_company_id, list);
+      const linked =
+        activity.service_companies && activity.service_companies.length > 0
+          ? activity.service_companies
+          : [activity.service_company];
+      for (const company of linked) {
+        if (!company) continue;
+        companyById.set(company.id, company);
+        const list = byCompany.get(company.id) ?? [];
+        list.push(activity);
+        byCompany.set(company.id, list);
+      }
     }
-    const result = companies
+    return companies
       .filter((company) => byCompany.has(company.id))
       .map((company) => ({
         company,
@@ -352,17 +366,22 @@ export function GanttChart({
             a.start_date.localeCompare(b.start_date) ||
             a.title.localeCompare(b.title),
         ),
-      }));
-    for (const [companyId, list] of byCompany) {
-      if (result.some((group) => group.company.id === companyId)) continue;
-      if (list.length > 0) {
-        result.push({
-          company: list[0].service_company,
-          activities: list,
-        });
-      }
-    }
-    return result;
+      }))
+      .concat(
+        [...byCompany.entries()]
+          .filter(
+            ([companyId]) =>
+              !companies.some((company) => company.id === companyId),
+          )
+          .map(([companyId, list]) => ({
+            company: companyById.get(companyId) ?? list[0].service_company,
+            activities: [...list].sort(
+              (a, b) =>
+                a.start_date.localeCompare(b.start_date) ||
+                a.title.localeCompare(b.title),
+            ),
+          })),
+      );
   }, [activities, companies]);
 
   const today = todayUTC();

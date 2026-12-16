@@ -2,22 +2,24 @@
 
 GADA is an independent, multi-user drilling activity planning application. It combines a hierarchical asset view (Region → Country → Customer → Rig → Project) with a company-coloured operational Gantt, built on a shared PostgreSQL database. The Gantt is a core feature; the product is the drilling activity workspace.
 
-> **Phase 1 status:** working local MVP. GADA is a separate repository, source tree and database from ADI. It does not read, modify or depend on ADI source code.
+> **Status:** working local MVP with a verified Australia master directory. GADA is a separate repository, source tree and database from ADI. It does not read, modify or depend on ADI source code.
 
-## What Phase 1 includes
+## What GADA includes
 
 - **Hierarchical navigation:** expandable Region → Country → Customer → Rig → Project tree with activity counts at every level.
-- **Company-coloured Gantt:** one bar per service company activity window, with ML / MWD / LWD / DD / Others grouped inside the bar.
+- **Company-coloured Gantt:** one bar per linked service company activity window, with ML / MWD / LWD / DD / Others grouped inside the bar.
 - **Timeline controls:** Week, Month, Quarter and Year views, zoom, horizontal scrolling, today marker and sticky labels/headers.
 - **Editing:** create, edit and delete activity windows; drag bars to move and drag handles to resize; optimistic date updates with rollback on failure.
 - **Notes beneath bars:** operational context is visible directly under each bar.
 - **Search and filters:** free-text search plus GADA status, service company and service type filters.
-- **Company directory:** OFI, SLB, Halliburton, Geolog and Baker Hughes are seeded with the requested colours; users can add companies, change colours, choose services and deactivate companies safely.
+- **Master directories:** drilling rigs, customers/operators, rig owners/drilling contractors, oilfield service companies and service types. Records carry a website, source URL, verification status (`VERIFIED`, `PARTIALLY_VERIFIED`, `UNVERIFIED`) and last-verified date.
+- **Searchable master selectors:** the New Activity form searches rigs by name/owner/contractor/type/location, searches customers/operators, supports multiple service companies per activity and validates selected services against the union of those companies' configured offerings.
+- **Controlled quick-add:** add a customer, rig or company from inside the form. New records default to `UNVERIFIED`, and the backend rejects duplicate names instead of silently forking the directory.
 - **Hybrid source model:** Source System, External Source ID, Last Synced At, Source Version, source status/confidence, GADA Activity ID (`gad_activity_id`, `GAD-` prefix retained for compatibility), sync status and field-level override tracking.
 - **Prepared ADI integration:** inbound queue endpoint, unique `Source System + External Source ID`, duplicate detection and conflict-aware foundations. No outbound ADI connection is active.
 - **Responsive UI:** desktop, laptop and tablet layouts, with a mobile off-canvas navigation drawer and bottom-sheet dialogs.
 
-Sample data is illustrative Australia-only data. ADI-labelled sample rows are demonstrations of the hybrid model, not live ADI data.
+The seed currently covers Australia only. New Zealand and global master records are deliberately not seeded yet: no unverified rig, owner or customer claims are invented to fill the directory. Existing ADI-labelled sample activity rows remain demonstrations of the hybrid model, not live ADI data.
 
 ## Stack
 
@@ -105,9 +107,14 @@ Current validation result: **backend 12/12 tests passing; frontend production bu
 | GET | `/api/v1/activities/{id}/overrides` | Field-level override history |
 | GET/POST | `/api/v1/companies` | Company directory |
 | PATCH/DELETE | `/api/v1/companies/{id}` | Update colours/services or delete safely |
-| GET | `/api/v1/service-types` | Service taxonomy |
+| GET/POST | `/api/v1/rig-owners` | Rig owners / drilling contractors (search by `q`, `country_id`) |
+| GET/POST | `/api/v1/customers` | Customers / operators (search by `q`, `country_id`) |
+| GET/POST | `/api/v1/rigs` | Drilling rigs (search by `q`, `country_id`, `customer_id`, `rig_owner_id`) |
+| GET/POST | `/api/v1/service-types` | Service taxonomy |
 | GET | `/api/v1/source-systems` | Registered sources |
 | GET/POST | `/api/v1/integrations/incoming` | Prepared ADI/external ingestion queue |
+
+Master `POST` endpoints return `409 Conflict` when a normalised duplicate name already exists. Activities accept `service_company_ids` for multiple companies while `service_company_id` remains the primary company.
 
 Integration routes optionally require `X-API-Key` when `INTEGRATION_API_KEY` is configured.
 
@@ -139,10 +146,11 @@ Global-Aurvin-Drilling-Gantt/
 └── README.md
 ```
 
-## Phase 1 boundaries
+## Current boundaries
 
 Intentionally **not implemented yet**:
 
+- New Zealand and global master-directory coverage (only Australia is seeded and verified).
 - User login, RBAC and per-user audit trails.
 - A live ADI sync worker or outbound ADI calls.
 - Advanced competitive-intelligence analytics.
@@ -151,6 +159,7 @@ Intentionally **not implemented yet**:
 The schema and integration queue are prepared for these next phases. See:
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- [`docs/MASTER_DATA.md`](docs/MASTER_DATA.md)
 - [`docs/ADI_INTEGRATION.md`](docs/ADI_INTEGRATION.md)
 - [`docs/GANTT_LIBRARY_DECISION.md`](docs/GANTT_LIBRARY_DECISION.md)
 - [`docs/SECURITY_AND_ANALYTICS_ROADMAP.md`](docs/SECURITY_AND_ANALYTICS_ROADMAP.md)

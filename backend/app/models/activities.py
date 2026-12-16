@@ -44,6 +44,21 @@ activity_service_types = Table(
     ),
 )
 
+activity_service_companies = Table(
+    "activity_service_companies",
+    Base.metadata,
+    Column(
+        "activity_id",
+        ForeignKey("activity_windows.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "company_id",
+        ForeignKey("service_companies.id", ondelete="RESTRICT"),
+        primary_key=True,
+    ),
+)
+
 
 class ActivityWindow(Base, TimestampMixin):
     """One operational activity window.
@@ -81,14 +96,14 @@ class ActivityWindow(Base, TimestampMixin):
     country_id: Mapped[int] = mapped_column(
         ForeignKey("countries.id", ondelete="RESTRICT"), index=True
     )
-    customer_id: Mapped[int] = mapped_column(
-        ForeignKey("customers.id", ondelete="RESTRICT"), index=True
+    customer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("customers.id", ondelete="RESTRICT"), index=True, nullable=True
     )
     rig_id: Mapped[int] = mapped_column(
         ForeignKey("rigs.id", ondelete="RESTRICT"), index=True
     )
-    project_id: Mapped[int] = mapped_column(
-        ForeignKey("projects.id", ondelete="RESTRICT"), index=True
+    project_id: Mapped[int | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="RESTRICT"), index=True, nullable=True
     )
     service_company_id: Mapped[int] = mapped_column(
         ForeignKey("service_companies.id", ondelete="RESTRICT"), index=True
@@ -145,11 +160,15 @@ class ActivityWindow(Base, TimestampMixin):
 
     region: Mapped[Region] = relationship()
     country: Mapped[Country] = relationship()
-    customer: Mapped[Customer] = relationship()
+    customer: Mapped[Customer | None] = relationship()
     rig: Mapped[Rig] = relationship()
-    project: Mapped[Project] = relationship(back_populates="activities")
+    project: Mapped[Project | None] = relationship(back_populates="activities")
     service_company: Mapped[ServiceCompany] = relationship(
         back_populates="activities"
+    )
+    service_companies: Mapped[list[ServiceCompany]] = relationship(
+        secondary=activity_service_companies,
+        order_by="ServiceCompany.sort_order",
     )
     source_system: Mapped["SourceSystem"] = relationship(  # noqa: F821
         back_populates="activities"

@@ -5,8 +5,16 @@ import type {
   Bootstrap,
   Company,
   CompanyPayload,
+  Customer,
+  CustomerPayload,
   Override,
+  Rig,
+  RigOwner,
+  RigOwnerPayload,
+  RigPayload,
   Selection,
+  ServiceType,
+  ServiceTypePayload,
 } from "./types";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
@@ -123,4 +131,66 @@ export const api = {
 
   deleteCompany: (id: number) =>
     request<void>(`/companies/${id}`, { method: "DELETE" }),
+
+  rigOwners: (params: { q?: string; countryId?: number | null } = {}) => {
+    const search = new URLSearchParams();
+    if (params.q?.trim()) search.set("q", params.q.trim());
+    if (params.countryId != null)
+      search.set("country_id", String(params.countryId));
+    const query = search.toString();
+    return request<RigOwner[]>(`/rig-owners${query ? `?${query}` : ""}`);
+  },
+
+  createRigOwner: (payload: RigOwnerPayload) =>
+    request<RigOwner>("/rig-owners", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  customers: (params: { q?: string; countryId?: number | null } = {}) => {
+    const search = new URLSearchParams();
+    if (params.q?.trim()) search.set("q", params.q.trim());
+    if (params.countryId != null)
+      search.set("country_id", String(params.countryId));
+    const query = search.toString();
+    return request<Customer[]>(`/customers${query ? `?${query}` : ""}`);
+  },
+
+  createCustomer: (payload: CustomerPayload) =>
+    request<Customer>("/customers", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  rigs: (
+    params: {
+      q?: string;
+      countryId?: number | null;
+      customerId?: number | null;
+      rigOwnerId?: number | null;
+    } = {},
+  ) => {
+    const search = new URLSearchParams();
+    if (params.q?.trim()) search.set("q", params.q.trim());
+    if (params.countryId != null)
+      search.set("country_id", String(params.countryId));
+    if (params.customerId != null)
+      search.set("customer_id", String(params.customerId));
+    if (params.rigOwnerId != null)
+      search.set("rig_owner_id", String(params.rigOwnerId));
+    const query = search.toString();
+    return request<Rig[]>(`/rigs${query ? `?${query}` : ""}`);
+  },
+
+  createRig: (payload: RigPayload) =>
+    request<Rig>("/rigs", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  createServiceType: (payload: ServiceTypePayload) =>
+    request<ServiceType>("/service-types", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };

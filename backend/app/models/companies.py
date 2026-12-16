@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     Boolean,
     Column,
+    DateTime,
     Enum as SAEnum,
     ForeignKey,
     Integer,
     String,
     Table,
+    Text,
 )
 from sqlalchemy.orm import Mapped, relationship, mapped_column
 
-from app.enums import ServiceGroup
+from app.enums import ServiceGroup, VerificationStatus
 from app.models.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
@@ -51,6 +54,26 @@ class ServiceCompany(Base, TimestampMixin):
     text_color: Mapped[str] = mapped_column(String(7), default="#FFFFFF", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+    website: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    source_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    hq_country_id: Mapped[int | None] = mapped_column(
+        ForeignKey("countries.id", ondelete="RESTRICT"), index=True, nullable=True
+    )
+    verification_status: Mapped[VerificationStatus] = mapped_column(
+        SAEnum(
+            VerificationStatus,
+            native_enum=False,
+            length=24,
+            create_constraint=False,
+        ),
+        default=VerificationStatus.UNVERIFIED,
+        nullable=False,
+        index=True,
+    )
+    last_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     service_types: Mapped[list[ServiceType]] = relationship(
         secondary=company_service_types,
@@ -76,6 +99,21 @@ class ServiceType(Base, TimestampMixin):
     description: Mapped[str | None] = mapped_column(String(255), nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    source_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    verification_status: Mapped[VerificationStatus] = mapped_column(
+        SAEnum(
+            VerificationStatus,
+            native_enum=False,
+            length=24,
+            create_constraint=False,
+        ),
+        default=VerificationStatus.UNVERIFIED,
+        nullable=False,
+        index=True,
+    )
+    last_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     companies: Mapped[list[ServiceCompany]] = relationship(
         secondary=company_service_types, back_populates="service_types"

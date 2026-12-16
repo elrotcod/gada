@@ -15,7 +15,7 @@ from app.api.router import api_router
 from app.config import settings
 from app.database import SessionLocal
 from app.services.errors import ServiceError
-from app.services.seed import seed_if_empty
+from app.services.seed import seed_if_empty, seed_master_data
 
 logger = logging.getLogger("gad")
 
@@ -25,8 +25,12 @@ async def lifespan(_: FastAPI):
     if settings.auto_seed:
         db = SessionLocal()
         try:
-            if seed_if_empty(db):
-                logger.info("Seeded GADA reference and Australia sample data")
+            seeded = seed_if_empty(db)
+            master_changed = seed_master_data(db)
+            if seeded or master_changed:
+                logger.info(
+                    "GADA reference, master and Australia sample data ready"
+                )
         except Exception:  # pragma: no cover - depends on local DB state
             logger.exception(
                 "Seed skipped. Has 'alembic upgrade head' been run and is "

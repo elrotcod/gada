@@ -434,10 +434,11 @@ function App() {
           <footer className="app-footer">
             <span>
               <span className="footer-dot" />
-              Local-first Phase 1 · shared PostgreSQL workspace
+              Local-first · shared PostgreSQL workspace
             </span>
             <span>
-              Sample Australia data · ADI integration prepared, not connected
+              Australia master data verified · ADI integration prepared, not
+              connected
             </span>
           </footer>
         </main>
@@ -452,6 +453,7 @@ function App() {
         onSaved={handleActivitySaved}
         onDeleted={handleActivityDeleted}
         onToast={pushToast}
+        onMasterChanged={refreshAfterMutation}
       />
 
       <CompanyManager

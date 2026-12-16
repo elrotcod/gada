@@ -8,11 +8,19 @@ from app.schemas import (
     BootstrapResponse,
     CompanyCreate,
     CompanyUpdate,
+    CustomerCreate,
+    CustomerRef,
     HierarchyTree,
+    RigCreate,
+    RigOwnerCreate,
+    RigOwnerRef,
+    RigRef,
     ServiceCompanyRead,
+    ServiceTypeCreate,
     ServiceTypeRead,
 )
 from app.services import companies as company_service
+from app.services import master as master_service
 from app.services import reference as reference_service
 from app.services.errors import NotFoundError
 
@@ -62,6 +70,77 @@ def delete_company(company_id: int, db: Session = Depends(get_db)) -> Response:
 def service_types(db: Session = Depends(get_db)):
     bootstrap = reference_service.build_bootstrap(db)
     return bootstrap.service_types
+
+
+@router.post(
+    "/service-types",
+    response_model=ServiceTypeRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_service_type(
+    payload: ServiceTypeCreate, db: Session = Depends(get_db)
+):
+    return master_service.create_service_type(db, payload)
+
+
+@router.get("/rig-owners", response_model=list[RigOwnerRef])
+def list_rig_owners(
+    q: str | None = None,
+    country_id: int | None = None,
+    db: Session = Depends(get_db),
+):
+    return master_service.list_rig_owners(db, q=q, country_id=country_id)
+
+
+@router.post(
+    "/rig-owners",
+    response_model=RigOwnerRef,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_rig_owner(
+    payload: RigOwnerCreate, db: Session = Depends(get_db)
+):
+    return master_service.create_rig_owner(db, payload)
+
+
+@router.get("/customers", response_model=list[CustomerRef])
+def list_customers(
+    q: str | None = None,
+    country_id: int | None = None,
+    db: Session = Depends(get_db),
+):
+    return master_service.list_customers(db, q=q, country_id=country_id)
+
+
+@router.post(
+    "/customers",
+    response_model=CustomerRef,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_customer(payload: CustomerCreate, db: Session = Depends(get_db)):
+    return master_service.create_customer(db, payload)
+
+
+@router.get("/rigs", response_model=list[RigRef])
+def list_rigs(
+    q: str | None = None,
+    country_id: int | None = None,
+    customer_id: int | None = None,
+    rig_owner_id: int | None = None,
+    db: Session = Depends(get_db),
+):
+    return master_service.list_rigs(
+        db,
+        q=q,
+        country_id=country_id,
+        customer_id=customer_id,
+        rig_owner_id=rig_owner_id,
+    )
+
+
+@router.post("/rigs", response_model=RigRef, status_code=status.HTTP_201_CREATED)
+def create_rig(payload: RigCreate, db: Session = Depends(get_db)):
+    return master_service.create_rig(db, payload)
 
 
 @router.get("/source-systems")

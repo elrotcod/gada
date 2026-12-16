@@ -15,6 +15,7 @@ from app.models import (
     Project,
     Region,
     Rig,
+    RigOwner,
     ServiceCompany,
     SourceSystem,
 )
@@ -27,6 +28,7 @@ from app.schemas import (
     OptionRead,
     ProjectRef,
     RegionRef,
+    RigOwnerRef,
     RigRef,
     ServiceCompanyRead,
     ServiceTypeRead,
@@ -197,7 +199,12 @@ def build_bootstrap(db: Session) -> BootstrapResponse:
     regions = db.scalars(select(Region).order_by(Region.name)).all()
     countries = db.scalars(select(Country).order_by(Country.name)).all()
     customers = db.scalars(select(Customer).order_by(Customer.name)).all()
-    rigs = db.scalars(select(Rig).order_by(Rig.name)).all()
+    rigs = db.scalars(
+        select(Rig)
+        .options(selectinload(Rig.rig_owner))
+        .order_by(Rig.name)
+    ).all()
+    rig_owners = db.scalars(select(RigOwner).order_by(RigOwner.name)).all()
     projects = db.scalars(select(Project).order_by(Project.name)).all()
     service_types = db.scalars(
         select(ServiceType).order_by(ServiceType.sort_order, ServiceType.name)
@@ -212,20 +219,9 @@ def build_bootstrap(db: Session) -> BootstrapResponse:
             CountryRef(id=c.id, code=c.code, name=c.name, region_id=c.region_id)
             for c in countries
         ],
-        customers=[
-            CustomerRef(id=c.id, code=c.code, name=c.name, country_id=c.country_id)
-            for c in customers
-        ],
-        rigs=[
-            RigRef(
-                id=r.id,
-                code=r.code,
-                name=r.name,
-                country_id=r.country_id,
-                customer_id=r.customer_id,
-            )
-            for r in rigs
-        ],
+        customers=[CustomerRef.model_validate(c) for c in customers],
+        rigs=[RigRef.model_validate(r) for r in rigs],
+        rig_owners=[RigOwnerRef.model_validate(o) for o in rig_owners],
         projects=[
             ProjectRef(
                 id=p.id,

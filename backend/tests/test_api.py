@@ -19,19 +19,24 @@ def test_bootstrap_contains_australia_sample(client):
     body = response.json()
 
     assert body["regions"]
-    assert len(body["companies"]) == 5
+    assert len(body["companies"]) == 10
     assert {c["name"] for c in body["companies"]} >= {
         "OFI",
         "SLB",
         "Halliburton",
         "Geolog",
         "Baker Hughes",
+        "Weatherford",
+        "NOV",
+        "Expro",
+        "TechnipFMC",
+        "Saipem",
     }
     ofi = next(c for c in body["companies"] if c["code"] == "OFI")
     assert ofi["color"] == "#111827"
     assert ofi["accent_color"] == "#F2B705"
     assert {t["code"] for t in ofi["service_types"]} >= {"ML", "MWD"}
-
+    assert body["rig_owners"]
     oceania = next(r for r in body["hierarchy"]["regions"] if r["code"] == "OC")
     australia = next(c for c in oceania["countries"] if c["code"] == "AU")
     assert australia["activity_count"] > 0
@@ -283,3 +288,165 @@ def test_integration_api_key_is_enforced_when_configured(client):
         assert allowed.status_code == 200
     finally:
         settings.integration_api_key = ""
+
+
+def test_master_directories_contain_verified_australia_data(client):
+    owners = client.get("/api/v1/rig-owners").json()
+    owner_codes = {owner["code"] for owner in owners}
+    assert {"NOBLE", "TRANSOCEAN", "VALARIS", "ENSIGN", "VENTIA"} <= owner_codes
+    noble = next(owner for owner in owners if owner["code"] == "NOBLE")
+    assert noble["verification_status"] == "VERIFIED"
+    assert noble["source_url"]
+
+    customers = client.get("/api/v1/customers").json()
+    customer_codes = {customer["code"] for customer in customers}
+    assert {"SAN", "WDS", "BPT", "INPEX", "SHELL", "COOPER"} <= customer_codes
+    santos = next(customer for customer in customers if customer["code"] == "SAN")
+    assert santos["verification_status"] == "VERIFIED"
+
+    rigs = client.get("/api/v1/rigs").json()
+    by_code = {rig["code"]: rig for rig in rigs}
+    deliverer = by_code["ND-DELIVERER"]
+    assert deliverer["verification_status"] == "VERIFIED"
+    assert deliverer["rig_owner"]["code"] == "NOBLE"
+    assert deliverer["customer_id"] is not None
+    assert deliverer["source_url"]
+    skyros = by_code["TO-SKYROS"]
+    assert skyros["customer_id"] is None
+    assert skyros["verification_status"] == "VERIFIED"
+    sample = by_code["WF-826"]
+    assert sample["verification_status"] == "UNVERIFIED"
+
+    search = client.get("/api/v1/rigs", params={"q": "Deliverer"}).json()
+    assert [rig["code"] for rig in search] == ["ND-DELIVERER"]
+
+
+def test_master_quick_add_preventing_duplicates(client):
+    bootstrap = client.get("/api/v1/bootstrap").json()
+    australia = next(c for c in bootstrap["countries"] if c["code"] == "AU")
+
+    owner = client.post(
+        "/api/v1/rig-owners",
+        json={
+            "name": "Test Contractor",
+            "country_id": australia["id"],
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert owner.status_code == 201, owner.text
+    assert owner.json()["code"] == "TEST-CONTRACTOR"
+
+    duplicate_owner = client.post(
+        "/api/v1/rig-owners",
+        json={
+            "name": "test contractor",
+            "country_id": australia["id"],
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert duplicate_owner.status_code == 409
+    assert "already exists" in duplicate_owner.json()["detail"]
+
+    customer = client.post(
+        "/api/v1/customers",
+        json={
+            "name": "Test Operator",
+            "country_id": australia["id"],
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert customer.status_code == 201, customer.text
+
+    duplicate_customer = client.post(
+        "/api/v1/customers",
+        json={
+            "name": "Test Operator",
+            "country_id": australia["id"],
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert duplicate_customer.status_code == 409
+
+    rig = client.post(
+        "/api/v1/rigs",
+        json={
+            "name": "Test Rig 1",
+            "country_id": australia["id"],
+            "rig_owner_id": owner.json()["id"],
+            "customer_id": customer.json()["id"],
+            "rig_type": "Land",
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert rig.status_code == 201, rig.text
+    assert rig.json()["rig_owner"]["code"] == "TEST-CONTRACTOR"
+
+    duplicate_rig = client.post(
+        "/api/v1/rigs",
+        json={
+            "name": "test rig 1",
+            "country_id": australia["id"],
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert duplicate_rig.status_code == 409
+
+
+def test_activity_supports_multiple_service_companies(client):
+    bootstrap = client.get("/api/v1/bootstrap").json()
+    rig = next(rig for rig in bootstrap["rigs"] if rig["code"] == "TO-SKYROS")
+    slb = next(c for c in bootstrap["companies"] if c["code"] == "SLB")
+    weatherford = next(
+        c for c in bootstrap["companies"] if c["code"] == "WEATHERFORD"
+    )
+    dd = next(t for t in bootstrap["service_types"] if t["code"] == "DD")
+    completions = next(
+        t for t in bootstrap["service_types"] if t["code"] == "COMPLETIONS"
+    )
+
+    payload = {
+        "title": "Multi-company subsea campaign",
+        "region_id": rig["country_id"]
+        and next(
+            country["region_id"]
+            for country in bootstrap["countries"]
+            if country["id"] == rig["country_id"]
+        ),
+        "country_id": rig["country_id"],
+        "rig_id": rig["id"],
+        "service_company_id": slb["id"],
+        "service_company_ids": [slb["id"], weatherford["id"]],
+        "service_type_ids": [dd["id"], completions["id"]],
+        "start_date": "2027-03-01",
+        "end_date": "2027-03-20",
+        "status": "PLANNED",
+    }
+    created = client.post("/api/v1/activities", json=payload)
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["service_company"]["code"] == "SLB"
+    assert {company["code"] for company in body["service_companies"]} == {
+        "SLB",
+        "WEATHERFORD",
+    }
+    assert body["customer_id"] is None
+    assert body["project_id"] is None
+
+    filtered = client.get(
+        "/api/v1/activities", params={"company_id": weatherford["id"]}
+    )
+    assert any(item["id"] == body["id"] for item in filtered.json())
+
+    updated = client.patch(
+        f"/api/v1/activities/{body['id']}",
+        json={
+            "service_company_id": slb["id"],
+            "service_company_ids": [slb["id"]],
+            "service_type_ids": [dd["id"]],
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert {c["code"] for c in updated.json()["service_companies"]} == {"SLB"}
+
+    removed = client.delete(f"/api/v1/activities/{body['id']}")
+    assert removed.status_code == 204

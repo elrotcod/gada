@@ -34,6 +34,7 @@ TRACKED_FIELDS = (
     "rig_id",
     "project_id",
     "service_company_id",
+    "service_company_ids",
     "start_date",
     "end_date",
     "status",
@@ -50,6 +51,9 @@ def _activity_options():
         selectinload(ActivityWindow.rig),
         selectinload(ActivityWindow.project),
         selectinload(ActivityWindow.service_company).selectinload(
+            ServiceCompany.service_types
+        ),
+        selectinload(ActivityWindow.service_companies).selectinload(
             ServiceCompany.service_types
         ),
         selectinload(ActivityWindow.service_types),
@@ -113,7 +117,14 @@ def list_activities(
     if project_id:
         stmt = stmt.where(ActivityWindow.project_id == project_id)
     if company_id:
-        stmt = stmt.where(ActivityWindow.service_company_id == company_id)
+        stmt = stmt.where(
+            or_(
+                ActivityWindow.service_company_id == company_id,
+                ActivityWindow.service_companies.any(
+                    ServiceCompany.id == company_id
+                ),
+            )
+        )
     if status:
         stmt = stmt.where(ActivityWindow.status == status)
     if sync_status:
@@ -158,7 +169,7 @@ def _get_source_system(db: Session, code: str) -> SourceSystem:
 
 
 def _get_service_types(
-    db: Session, service_type_ids: list[int], company: ServiceCompany
+    db: Session, service_type_ids: list[int], companies: list[ServiceCompany]
 ) -> list[ServiceType]:
     ids = sorted(set(service_type_ids))
     if not ids:
@@ -170,10 +181,12 @@ def _get_service_types(
     if len(types) != len(ids):
         raise ValidationError("One or more service types do not exist")
 
-    offered = {service_type.id for service_type in company.service_types}
+    offered: set[int] = set()
+    for company in companies:
+        offered.update(service_type.id for service_type in company.service_types)
     if not offered:
         raise ValidationError(
-            f"{company.name} has no configured service types. "
+            "The selected service companies have no configured service types. "
             "Configure the company directory first."
         )
     missing = sorted(set(ids) - offered)
@@ -183,11 +196,50 @@ def _get_service_types(
             for service_type in types
             if service_type.id in missing
         )
+        company_names = ", ".join(company.name for company in companies)
         raise ValidationError(
-            f"{company.name} does not offer: {names}. "
+            f"{company_names} does not offer: {names}. "
             "Update the company directory or choose different services."
         )
     return sorted(types, key=lambda item: (item.sort_order, item.code))
+
+
+def _resolve_companies(
+    db: Session,
+    primary_company_id: int | None,
+    company_ids: list[int] | None,
+) -> tuple[ServiceCompany, list[ServiceCompany]]:
+    requested = [company_id for company_id in (company_ids or []) if company_id]
+    if primary_company_id is not None:
+        requested.insert(0, primary_company_id)
+    unique_ids = list(dict.fromkeys(requested))
+    if not unique_ids:
+        raise ValidationError("At least one service company is required")
+
+    companies = list(
+        db.scalars(
+            select(ServiceCompany)
+            .options(selectinload(ServiceCompany.service_types))
+            .where(ServiceCompany.id.in_(unique_ids))
+        )
+        .unique()
+        .all()
+    )
+    by_id = {company.id: company for company in companies}
+    missing = [company_id for company_id in unique_ids if company_id not in by_id]
+    if missing:
+        raise ValidationError("One or more service companies do not exist")
+
+    primary = (
+        by_id[primary_company_id]
+        if primary_company_id is not None
+        else companies[0]
+    )
+    ordered = [primary] + sorted(
+        (company for company in companies if company.id != primary.id),
+        key=lambda company: (company.sort_order, company.name),
+    )
+    return primary, ordered
 
 
 def _validate_dimensions(
@@ -195,45 +247,70 @@ def _validate_dimensions(
     *,
     region_id: int,
     country_id: int,
-    customer_id: int,
+    customer_id: int | None,
     rig_id: int,
-    project_id: int,
-    service_company_id: int,
-) -> tuple[Region, Country, Customer, Rig, Project, ServiceCompany]:
+    project_id: int | None,
+    service_company_id: int | None,
+    service_company_ids: list[int] | None = None,
+) -> tuple[
+    Region,
+    Country,
+    Customer | None,
+    Rig,
+    Project | None,
+    ServiceCompany,
+    list[ServiceCompany],
+]:
     region = db.get(Region, region_id)
     country = db.get(Country, country_id)
-    customer = db.get(Customer, customer_id)
     rig = db.get(Rig, rig_id)
-    project = db.get(Project, project_id)
-    company = db.scalar(
-        select(ServiceCompany)
-        .options(selectinload(ServiceCompany.service_types))
-        .where(ServiceCompany.id == service_company_id)
+    company, companies = _resolve_companies(
+        db, service_company_id, service_company_ids
     )
 
     if region is None:
         raise ValidationError("Region not found")
     if country is None:
         raise ValidationError("Country not found")
-    if customer is None:
-        raise ValidationError("Customer not found")
     if rig is None:
         raise ValidationError("Rig not found")
-    if project is None:
-        raise ValidationError("Project not found")
-    if company is None:
-        raise ValidationError("Service company not found")
 
     if country.region_id != region.id:
         raise ValidationError("Country does not belong to the selected region")
-    if customer.country_id != country.id:
-        raise ValidationError("Customer does not belong to the selected country")
-    if rig.customer_id != customer.id or rig.country_id != country.id:
-        raise ValidationError("Rig does not match the selected customer/country")
-    if project.rig_id != rig.id or project.customer_id != customer.id:
-        raise ValidationError("Project does not match the selected rig/customer")
+    if rig.country_id != country.id:
+        raise ValidationError("Rig does not match the selected country")
 
-    return region, country, customer, rig, project, company
+    customer: Customer | None
+    if customer_id is None:
+        # Keep the verified rig/customer relation when the form leaves it
+        # blank. Unknown stays blank if the rig has no known customer.
+        customer = rig.customer
+    else:
+        customer = db.get(Customer, customer_id)
+        if customer is None:
+            raise ValidationError("Customer not found")
+        if customer.country_id != country.id:
+            raise ValidationError(
+                "Customer does not belong to the selected country"
+            )
+        if rig.customer_id is not None and rig.customer_id != customer.id:
+            raise ValidationError("Rig does not match the selected customer")
+
+    project: Project | None = None
+    if project_id is not None:
+        project = db.get(Project, project_id)
+        if project is None:
+            raise ValidationError("Project not found")
+        if project.rig_id != rig.id:
+            raise ValidationError("Project does not match the selected rig")
+        if customer is None:
+            customer = project.customer
+        elif project.customer_id != customer.id:
+            raise ValidationError(
+                "Project does not match the selected customer"
+            )
+
+    return region, country, customer, rig, project, company, companies
 
 
 def _check_duplicate(
@@ -326,6 +403,7 @@ def _apply_create(db: Session, payload: ActivityCreate) -> ActivityWindow:
         rig,
         project,
         company,
+        companies,
     ) = _validate_dimensions(
         db,
         region_id=payload.region_id,
@@ -334,8 +412,9 @@ def _apply_create(db: Session, payload: ActivityCreate) -> ActivityWindow:
         rig_id=payload.rig_id,
         project_id=payload.project_id,
         service_company_id=payload.service_company_id,
+        service_company_ids=payload.service_company_ids,
     )
-    service_types = _get_service_types(db, payload.service_type_ids, company)
+    service_types = _get_service_types(db, payload.service_type_ids, companies)
 
     if payload.end_date < payload.start_date:
         raise ValidationError("End date must be on or after start date")
@@ -359,9 +438,9 @@ def _apply_create(db: Session, payload: ActivityCreate) -> ActivityWindow:
         title=title,
         region_id=region.id,
         country_id=country.id,
-        customer_id=customer.id,
+        customer_id=customer.id if customer else None,
         rig_id=rig.id,
-        project_id=project.id,
+        project_id=project.id if project else None,
         service_company_id=company.id,
         start_date=payload.start_date,
         end_date=payload.end_date,
@@ -380,6 +459,7 @@ def _apply_create(db: Session, payload: ActivityCreate) -> ActivityWindow:
         is_manually_verified=payload.is_manually_verified,
     )
     activity.service_types = service_types
+    activity.service_companies = companies
     db.add(activity)
     try:
         db.commit()
@@ -403,6 +483,32 @@ def update_activity(
     update_data = payload.model_dump(exclude_unset=True)
 
     # Resolve dimensions using the incoming values layered over existing ones.
+    existing_company_ids = [item.id for item in activity.service_companies] or [
+        activity.service_company_id
+    ]
+    company_ids = update_data.get("service_company_ids")
+    if company_ids is None:
+        company_ids = list(existing_company_ids)
+        if (
+            "service_company_id" in update_data
+            and update_data["service_company_id"] is not None
+        ):
+            company_ids = list(
+                dict.fromkeys(
+                    [update_data["service_company_id"], *existing_company_ids]
+                )
+            )
+    if "service_company_id" in update_data:
+        primary_id = update_data["service_company_id"]
+    elif company_ids:
+        primary_id = (
+            activity.service_company_id
+            if activity.service_company_id in company_ids
+            else company_ids[0]
+        )
+    else:
+        primary_id = activity.service_company_id
+
     dimension_fields = {
         "region_id",
         "country_id",
@@ -415,6 +521,8 @@ def update_activity(
         field: update_data.get(field, getattr(activity, field))
         for field in dimension_fields
     }
+    dimensions["service_company_id"] = primary_id
+    dimensions["service_company_ids"] = company_ids
     (
         region,
         country,
@@ -422,20 +530,28 @@ def update_activity(
         rig,
         project,
         company,
+        companies,
     ) = _validate_dimensions(db, **dimensions)
 
-    company_changed = company.id != activity.service_company_id
+    old_company_ids = sorted(existing_company_ids)
+    new_company_ids = sorted(item.id for item in companies)
+    company_changed = (
+        old_company_ids != new_company_ids
+        or company.id != activity.service_company_id
+    )
 
     # Determine final service types.
     if "service_type_ids" in update_data:
         if payload.service_type_ids is None:
             raise ValidationError("service_type_ids cannot be null")
-        service_types = _get_service_types(db, payload.service_type_ids, company)
+        service_types = _get_service_types(
+            db, payload.service_type_ids, companies
+        )
     elif company_changed:
         service_types = _get_service_types(
             db,
             [service_type.id for service_type in activity.service_types],
-            company,
+            companies,
         )
     else:
         service_types = list(activity.service_types)
@@ -491,10 +607,15 @@ def update_activity(
         "status",
         "notes",
     )
+    resolved_values = {
+        "customer_id": customer.id if customer else None,
+        "project_id": project.id if project else None,
+        "service_company_id": company.id,
+    }
     for field in scalar_fields:
         if field not in update_data:
             continue
-        new_value = update_data[field]
+        new_value = resolved_values.get(field, update_data[field])
         old_value = getattr(activity, field)
         if field in ("title", "notes"):
             if isinstance(new_value, str):
@@ -513,6 +634,11 @@ def update_activity(
             )
         setattr(activity, field, new_value)
 
+    # Keep the activity aligned with verified rig/customer/project relations.
+    activity.customer_id = customer.id if customer else None
+    activity.project_id = project.id if project else None
+    activity.service_company_id = company.id
+
     # Service type changes are tracked as one logical field.
     old_type_ids = sorted(service_type.id for service_type in activity.service_types)
     new_type_ids = sorted(service_type.id for service_type in service_types)
@@ -530,6 +656,22 @@ def update_activity(
                 new_codes,
             )
         activity.service_types = service_types
+
+    # Multi-company membership is tracked as one logical field.
+    old_company_codes = sorted(
+        service_company.code for service_company in activity.service_companies
+    )
+    new_company_codes = sorted(item.code for item in companies)
+    if old_company_codes != new_company_codes:
+        if is_sourced:
+            _record_override(
+                db,
+                activity,
+                "service_company_ids",
+                _source_value(activity, "service_company_ids", old_company_codes),
+                new_company_codes,
+            )
+    activity.service_companies = companies
 
     # Source metadata is applied only when explicitly supplied.
     metadata_fields = (

@@ -17,6 +17,19 @@ export type ServiceGroup = "ML" | "MWD" | "LWD" | "DD" | "OTHERS";
 
 export type ViewMode = "week" | "month" | "quarter" | "year";
 
+export type VerificationStatus =
+  | "VERIFIED"
+  | "PARTIALLY_VERIFIED"
+  | "UNVERIFIED";
+
+export interface VerificationFields {
+  website: string | null;
+  source_url: string | null;
+  verification_status: VerificationStatus;
+  last_verified_at: string | null;
+  notes: string | null;
+}
+
 export interface ServiceType {
   id: number;
   code: string;
@@ -24,9 +37,12 @@ export interface ServiceType {
   group: ServiceGroup;
   sort_order: number;
   is_active: boolean;
+  source_url?: string | null;
+  verification_status?: VerificationStatus;
+  last_verified_at?: string | null;
 }
 
-export interface Company {
+export interface Company extends VerificationFields {
   id: number;
   code: string;
   name: string;
@@ -35,6 +51,7 @@ export interface Company {
   text_color: string;
   is_active: boolean;
   sort_order: number;
+  hq_country_id?: number | null;
   service_types: ServiceType[];
   activity_count: number;
 }
@@ -60,12 +77,24 @@ export interface Region extends EntityRef {}
 export interface Country extends EntityRef {
   region_id: number;
 }
-export interface Customer extends EntityRef {
+export interface Customer extends EntityRef, VerificationFields {
   country_id: number;
+  is_active?: boolean;
 }
-export interface Rig extends EntityRef {
-  customer_id: number;
+export interface RigOwner extends EntityRef, VerificationFields {
+  country_id: number | null;
+  is_active?: boolean;
+}
+export interface Rig extends EntityRef, VerificationFields {
+  customer_id: number | null;
   country_id: number;
+  rig_owner_id: number | null;
+  rig_owner: RigOwner | null;
+  contractor: string | null;
+  rig_type: string | null;
+  location: string | null;
+  water_depth_ft: number | null;
+  is_active: boolean;
 }
 export interface Project extends EntityRef {
   rig_id: number;
@@ -78,9 +107,9 @@ export interface Activity {
   title: string;
   region_id: number;
   country_id: number;
-  customer_id: number;
+  customer_id: number | null;
   rig_id: number;
-  project_id: number;
+  project_id: number | null;
   service_company_id: number;
   start_date: string;
   end_date: string;
@@ -88,10 +117,11 @@ export interface Activity {
   notes: string | null;
   region: Region;
   country: Country;
-  customer: Customer;
+  customer: Customer | null;
   rig: Rig;
-  project: Project;
+  project: Project | null;
   service_company: Company;
+  service_companies: Company[];
   service_types: ServiceType[];
   source_system: SourceSystem;
   external_source_id: string | null;
@@ -139,6 +169,7 @@ export interface Bootstrap {
   countries: Country[];
   customers: Customer[];
   rigs: Rig[];
+  rig_owners: RigOwner[];
   projects: Project[];
   companies: Company[];
   service_types: ServiceType[];
@@ -176,10 +207,11 @@ export interface ActivityPayload {
   title?: string | null;
   region_id: number;
   country_id: number;
-  customer_id: number;
+  customer_id: number | null;
   rig_id: number;
-  project_id: number;
+  project_id: number | null;
   service_company_id: number;
+  service_company_ids: number[];
   service_type_ids: number[];
   start_date: string;
   end_date: string;
@@ -213,4 +245,51 @@ export interface CompanyPayload {
   service_type_ids: number[];
   is_active: boolean;
   sort_order?: number;
+}
+
+export interface MasterVerificationPayload {
+  website?: string | null;
+  source_url?: string | null;
+  verification_status?: VerificationStatus;
+  last_verified_at?: string | null;
+  notes?: string | null;
+}
+
+export interface CustomerPayload extends MasterVerificationPayload {
+  name: string;
+  code?: string | null;
+  country_id: number;
+  is_active?: boolean;
+}
+
+export interface RigOwnerPayload extends MasterVerificationPayload {
+  name: string;
+  code?: string | null;
+  country_id?: number | null;
+  is_active?: boolean;
+}
+
+export interface RigPayload extends MasterVerificationPayload {
+  name: string;
+  code?: string | null;
+  country_id: number;
+  customer_id?: number | null;
+  rig_owner_id?: number | null;
+  contractor?: string | null;
+  rig_type?: string | null;
+  location?: string | null;
+  water_depth_ft?: number | null;
+  is_active?: boolean;
+}
+
+export interface ServiceTypePayload {
+  name: string;
+  code?: string | null;
+  group?: ServiceGroup;
+  description?: string | null;
+  sort_order?: number;
+  is_active?: boolean;
+  source_url?: string | null;
+  verification_status?: VerificationStatus;
+  last_verified_at?: string | null;
 }
