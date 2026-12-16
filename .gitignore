@@ -1,0 +1,57 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+.coverage.*
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+*.pem
+
+# Databases and local PostgreSQL data
+*.db
+*.sqlite
+*.sqlite3
+.pgdata/
+.pgdata-*/
+postgres-data/
+
+# Database backups / dumps
+backups/
+*.dump
+*.backup
+*.sql.gz
+
+# Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor / agent runtime state
+.vscode/
+.idea/
+.opencode/
+.claude/
+.agents/
+_bmad/
+_bmad-output/
+
+# Build output
+dist/
+build/

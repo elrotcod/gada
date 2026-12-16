@@ -1,0 +1,261 @@
+"""Reference data and hierarchy tree assembly."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.enums import ActivityStatus, ServiceGroup, SyncStatus
+from app.models import (
+    ActivityWindow,
+    Country,
+    Customer,
+    Project,
+    Region,
+    Rig,
+    ServiceCompany,
+    SourceSystem,
+)
+from app.models.companies import ServiceType
+from app.schemas import (
+    BootstrapResponse,
+    CountryRef,
+    CustomerRef,
+    HierarchyTree,
+    OptionRead,
+    ProjectRef,
+    RegionRef,
+    RigRef,
+    ServiceCompanyRead,
+    ServiceTypeRead,
+    SourceSystemRead,
+    TreeCountry,
+    TreeCustomer,
+    TreeProject,
+    TreeRegion,
+    TreeRig,
+)
+
+STATUS_LABELS = {
+    ActivityStatus.CONFIRMED: "Confirmed",
+    ActivityStatus.PLANNED: "Planned",
+    ActivityStatus.PROPOSED: "Proposed",
+    ActivityStatus.WATCHLIST: "Watchlist",
+}
+
+SYNC_LABELS = {
+    SyncStatus.MANUAL: "Manual entry",
+    SyncStatus.SYNCED: "Synced",
+    SyncStatus.PENDING_REVIEW: "Pending review",
+    SyncStatus.OVERRIDDEN: "Overridden locally",
+    SyncStatus.CONFLICT: "Conflict",
+    SyncStatus.STALE: "Stale",
+    SyncStatus.ERROR: "Sync error",
+}
+
+GROUP_LABELS = {
+    ServiceGroup.ML: "ML — Mud Logging",
+    ServiceGroup.MWD: "MWD — Measurement While Drilling",
+    ServiceGroup.LWD: "LWD — Logging While Drilling",
+    ServiceGroup.DD: "DD — Directional Drilling",
+    ServiceGroup.OTHERS: "Others",
+}
+
+
+def _company_read(company: ServiceCompany, count: int = 0) -> ServiceCompanyRead:
+    data = ServiceCompanyRead.model_validate(company)
+    return data.model_copy(update={"activity_count": count})
+
+
+def company_activity_counts(db: Session) -> dict[int, int]:
+    rows = db.execute(
+        select(ActivityWindow.service_company_id, func.count(ActivityWindow.id))
+        .group_by(ActivityWindow.service_company_id)
+    ).all()
+    return {company_id: count for company_id, count in rows}
+
+
+def list_companies(db: Session) -> list[ServiceCompanyRead]:
+    companies = db.scalars(
+        select(ServiceCompany)
+        .options(selectinload(ServiceCompany.service_types))
+        .order_by(ServiceCompany.sort_order, ServiceCompany.name)
+    ).all()
+    counts = company_activity_counts(db)
+    return [_company_read(company, counts.get(company.id, 0)) for company in companies]
+
+
+def list_source_systems(db: Session) -> list[SourceSystem]:
+    return list(
+        db.scalars(select(SourceSystem).order_by(SourceSystem.id)).all()
+    )
+
+
+def build_hierarchy(db: Session) -> HierarchyTree:
+    regions = db.scalars(
+        select(Region)
+        .options(
+            selectinload(Region.countries)
+            .selectinload(Country.customers)
+            .selectinload(Customer.rigs)
+            .selectinload(Rig.projects)
+        )
+        .order_by(Region.name)
+    ).all()
+
+    rows = db.execute(
+        select(
+            ActivityWindow.region_id,
+            ActivityWindow.country_id,
+            ActivityWindow.customer_id,
+            ActivityWindow.rig_id,
+            ActivityWindow.project_id,
+            func.count(ActivityWindow.id),
+        )
+        .group_by(
+            ActivityWindow.region_id,
+            ActivityWindow.country_id,
+            ActivityWindow.customer_id,
+            ActivityWindow.rig_id,
+            ActivityWindow.project_id,
+        )
+    ).all()
+
+    region_counts: dict[int, int] = {}
+    country_counts: dict[int, int] = {}
+    customer_counts: dict[int, int] = {}
+    rig_counts: dict[int, int] = {}
+    project_counts: dict[int, int] = {}
+
+    for region_id, country_id, customer_id, rig_id, project_id, count in rows:
+        region_counts[region_id] = region_counts.get(region_id, 0) + count
+        country_counts[country_id] = country_counts.get(country_id, 0) + count
+        customer_counts[customer_id] = customer_counts.get(customer_id, 0) + count
+        rig_counts[rig_id] = rig_counts.get(rig_id, 0) + count
+        project_counts[project_id] = project_counts.get(project_id, 0) + count
+
+    tree_regions: list[TreeRegion] = []
+    for region in regions:
+        tree_countries: list[TreeCountry] = []
+        for country in region.countries:
+            tree_customers: list[TreeCustomer] = []
+            for customer in country.customers:
+                tree_rigs: list[TreeRig] = []
+                for rig in customer.rigs:
+                    tree_projects = [
+                        TreeProject(
+                            id=project.id,
+                            code=project.code,
+                            name=project.name,
+                            activity_count=project_counts.get(project.id, 0),
+                        )
+                        for project in rig.projects
+                    ]
+                    tree_rigs.append(
+                        TreeRig(
+                            id=rig.id,
+                            code=rig.code,
+                            name=rig.name,
+                            activity_count=rig_counts.get(rig.id, 0),
+                            projects=tree_projects,
+                        )
+                    )
+                tree_customers.append(
+                    TreeCustomer(
+                        id=customer.id,
+                        code=customer.code,
+                        name=customer.name,
+                        activity_count=customer_counts.get(customer.id, 0),
+                        rigs=tree_rigs,
+                    )
+                )
+            tree_countries.append(
+                TreeCountry(
+                    id=country.id,
+                    code=country.code,
+                    name=country.name,
+                    activity_count=country_counts.get(country.id, 0),
+                    customers=tree_customers,
+                )
+            )
+        tree_regions.append(
+            TreeRegion(
+                id=region.id,
+                code=region.code,
+                name=region.name,
+                activity_count=region_counts.get(region.id, 0),
+                countries=tree_countries,
+            )
+        )
+
+    return HierarchyTree(regions=tree_regions)
+
+
+def build_bootstrap(db: Session) -> BootstrapResponse:
+    regions = db.scalars(select(Region).order_by(Region.name)).all()
+    countries = db.scalars(select(Country).order_by(Country.name)).all()
+    customers = db.scalars(select(Customer).order_by(Customer.name)).all()
+    rigs = db.scalars(select(Rig).order_by(Rig.name)).all()
+    projects = db.scalars(select(Project).order_by(Project.name)).all()
+    service_types = db.scalars(
+        select(ServiceType).order_by(ServiceType.sort_order, ServiceType.name)
+    ).all()
+    sources = list_source_systems(db)
+
+    return BootstrapResponse(
+        regions=[
+            RegionRef(id=r.id, code=r.code, name=r.name) for r in regions
+        ],
+        countries=[
+            CountryRef(id=c.id, code=c.code, name=c.name, region_id=c.region_id)
+            for c in countries
+        ],
+        customers=[
+            CustomerRef(id=c.id, code=c.code, name=c.name, country_id=c.country_id)
+            for c in customers
+        ],
+        rigs=[
+            RigRef(
+                id=r.id,
+                code=r.code,
+                name=r.name,
+                country_id=r.country_id,
+                customer_id=r.customer_id,
+            )
+            for r in rigs
+        ],
+        projects=[
+            ProjectRef(
+                id=p.id,
+                code=p.code,
+                name=p.name,
+                rig_id=p.rig_id,
+                customer_id=p.customer_id,
+            )
+            for p in projects
+        ],
+        companies=list_companies(db),
+        service_types=[
+            ServiceTypeRead.model_validate(service_type)
+            for service_type in service_types
+        ],
+        source_systems=[
+            SourceSystemRead.model_validate(source) for source in sources
+        ],
+        hierarchy=build_hierarchy(db),
+        activity_statuses=[
+            OptionRead(value=status.value, label=STATUS_LABELS[status])
+            for status in ActivityStatus
+        ],
+        sync_statuses=[
+            OptionRead(value=status.value, label=SYNC_LABELS[status])
+            for status in SyncStatus
+        ],
+        service_groups=[
+            OptionRead(value=group.value, label=GROUP_LABELS[group])
+            for group in ServiceGroup
+        ],
+        server_date=datetime.now(timezone.utc).date(),
+    )

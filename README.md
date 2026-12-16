@@ -1,0 +1,156 @@
+# GAD — Global Aurvin Drilling Gantt
+
+GAD is an independent, multi-user drilling activity planning application. It combines a hierarchical asset view (Region → Country → Customer → Rig → Project) with a company-coloured operational Gantt, built on a shared PostgreSQL database.
+
+> **Phase 1 status:** working local MVP. GAD is a separate repository, source tree and database from ADI. It does not read, modify or depend on ADI source code.
+
+## What Phase 1 includes
+
+- **Hierarchical navigation:** expandable Region → Country → Customer → Rig → Project tree with activity counts at every level.
+- **Company-coloured Gantt:** one bar per service company activity window, with ML / MWD / LWD / DD / Others grouped inside the bar.
+- **Timeline controls:** Week, Month, Quarter and Year views, zoom, horizontal scrolling, today marker and sticky labels/headers.
+- **Editing:** create, edit and delete activity windows; drag bars to move and drag handles to resize; optimistic date updates with rollback on failure.
+- **Notes beneath bars:** operational context is visible directly under each bar.
+- **Search and filters:** free-text search plus GAD status, service company and service type filters.
+- **Company directory:** OFI, SLB, Halliburton, Geolog and Baker Hughes are seeded with the requested colours; users can add companies, change colours, choose services and deactivate companies safely.
+- **Hybrid source model:** Source System, External Source ID, Last Synced At, Source Version, source status/confidence, GAD Activity ID, sync status and field-level override tracking.
+- **Prepared ADI integration:** inbound queue endpoint, unique `Source System + External Source ID`, duplicate detection and conflict-aware foundations. No outbound ADI connection is active.
+- **Responsive UI:** desktop, laptop and tablet layouts, with a mobile off-canvas navigation drawer and bottom-sheet dialogs.
+
+Sample data is illustrative Australia-only data. ADI-labelled sample rows are demonstrations of the hybrid model, not live ADI data.
+
+## Stack
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | React 19, TypeScript, Vite 8, custom SVG/CSS Gantt renderer |
+| Backend | FastAPI, Pydantic v2, SQLAlchemy 2, Alembic |
+| Database | PostgreSQL 16 |
+| Tests | pytest + FastAPI TestClient (isolated SQLite test database) |
+
+## Quick start
+
+### 1. PostgreSQL
+
+Either use Docker:
+
+```powershell
+docker compose up -d postgres
+Copy-Item .env.example .env
+```
+
+Or use the zero-install embedded PostgreSQL launcher (recommended when Docker is unavailable):
+
+```powershell
+cd backend
+..\.venv\Scripts\python.exe scripts\dev.py
+```
+
+The launcher starts a local `pgserver` instance, runs Alembic, and serves the API on `http://127.0.0.1:8000`.
+
+### 2. Backend
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r backend\requirements-dev.txt
+
+cd backend
+..\.venv\Scripts\python.exe -m alembic upgrade head
+..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+OpenAPI documentation: <http://127.0.0.1:8000/docs>
+
+The database URL must use the SQLAlchemy psycopg prefix:
+
+```text
+postgresql+psycopg://postgres:postgres@localhost:5432/gad
+```
+
+### 3. Frontend
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open <http://127.0.0.1:5173>. Vite proxies `/api` to `http://127.0.0.1:8000`.
+
+## Verification
+
+```powershell
+# Backend
+cd backend
+..\.venv\Scripts\python.exe -m pytest -q
+
+# Frontend
+cd frontend
+npm run build
+npm run lint
+```
+
+Current validation result: **backend 12/12 tests passing; frontend production build passing** (one upstream Starlette/httpx deprecation warning and non-blocking oxlint style warnings).
+
+## API surface
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/api/v1/health` | Health and database readiness |
+| GET | `/api/v1/bootstrap` | Reference data, hierarchy, companies, service taxonomy |
+| GET | `/api/v1/hierarchy/tree` | Region → project tree with activity counts |
+| GET/POST | `/api/v1/activities` | List/filter and create activity windows |
+| GET/PATCH/PUT/DELETE | `/api/v1/activities/{id}` | Read, edit and delete an activity |
+| GET | `/api/v1/activities/{id}/overrides` | Field-level override history |
+| GET/POST | `/api/v1/companies` | Company directory |
+| PATCH/DELETE | `/api/v1/companies/{id}` | Update colours/services or delete safely |
+| GET | `/api/v1/service-types` | Service taxonomy |
+| GET | `/api/v1/source-systems` | Registered sources |
+| GET/POST | `/api/v1/integrations/incoming` | Prepared ADI/external ingestion queue |
+
+Integration routes optionally require `X-API-Key` when `INTEGRATION_API_KEY` is configured.
+
+## Project structure
+
+```text
+Global-Aurvin-Drilling-Gantt/
+├── backend/
+│   ├── app/
+│   │   ├── api/              # FastAPI routers
+│   │   ├── models/           # SQLAlchemy models
+│   │   ├── services/         # CRUD, overrides, seed, integration logic
+│   │   ├── schemas.py        # Pydantic request/response contracts
+│   │   ├── enums.py          # Status, sync, service group enums
+│   │   └── main.py           # App factory, lifespan seed, middleware
+│   ├── alembic/              # Migrations
+│   ├── scripts/dev.py        # Embedded PostgreSQL + migrate + serve
+│   └── tests/                # API and integration-foundation tests
+├── frontend/
+│   └── src/
+│       ├── components/       # Gantt, sidebar, toolbar, modals
+│       ├── styles/           # Design system and responsive layout
+│       ├── api.ts            # Typed API client
+│       ├── ganttUtils.ts     # Timeline ranges and scale segments
+│       └── App.tsx           # Application state and orchestration
+├── docs/                     # Architecture and roadmap decisions
+├── docker-compose.yml
+├── .env.example
+└── README.md
+```
+
+## Phase 1 boundaries
+
+Intentionally **not implemented yet**:
+
+- User login, RBAC and per-user audit trails.
+- A live ADI sync worker or outbound ADI calls.
+- Advanced competitive-intelligence analytics.
+- Cloud/VPS deployment manifests and production hardening.
+
+The schema and integration queue are prepared for these next phases. See:
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- [`docs/ADI_INTEGRATION.md`](docs/ADI_INTEGRATION.md)
+- [`docs/GANTT_LIBRARY_DECISION.md`](docs/GANTT_LIBRARY_DECISION.md)
+- [`docs/SECURITY_AND_ANALYTICS_ROADMAP.md`](docs/SECURITY_AND_ANALYTICS_ROADMAP.md)

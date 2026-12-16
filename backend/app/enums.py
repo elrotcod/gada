@@ -1,0 +1,53 @@
+"""Shared enumerations for GAD.
+
+The GAD review status is deliberately separate from any source/ADI status.
+Source status is stored as free text on each activity so an upstream system can
+change its vocabulary without forcing a migration of the operational model.
+"""
+
+from enum import Enum
+
+
+class ActivityStatus(str, Enum):
+    CONFIRMED = "CONFIRMED"
+    PLANNED = "PLANNED"
+    PROPOSED = "PROPOSED"
+    WATCHLIST = "WATCHLIST"
+
+
+class SyncStatus(str, Enum):
+    MANUAL = "MANUAL"
+    SYNCED = "SYNCED"
+    PENDING_REVIEW = "PENDING_REVIEW"
+    OVERRIDDEN = "OVERRIDDEN"
+    CONFLICT = "CONFLICT"
+    STALE = "STALE"
+    ERROR = "ERROR"
+
+
+class ServiceGroup(str, Enum):
+    ML = "ML"
+    MWD = "MWD"
+    LWD = "LWD"
+    DD = "DD"
+    OTHERS = "OTHERS"
+
+
+class QueueStatus(str, Enum):
+    PENDING = "PENDING"
+    APPLIED = "APPLIED"
+    DUPLICATE = "DUPLICATE"
+    SKIPPED = "SKIPPED"
+    ERROR = "ERROR"
+
+
+class SourceKind(str, Enum):
+    MANUAL = "MANUAL"
+    ADI_API = "ADI_API"
+    EXTERNAL_API = "EXTERNAL_API"
+    EXCEL_IMPORT = "EXCEL_IMPORT"
+
+
+class ChangeType(str, Enum):
+    UPSERT = "UPSERT"
+    REMOVED = "REMOVED"
