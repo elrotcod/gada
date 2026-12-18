@@ -568,6 +568,10 @@ def seed_if_empty(db: Session) -> bool:
 
 VERIFIED_AT = datetime(2026, 12, 16, tzinfo=timezone.utc)
 RESEARCH_NOTE = "Reviewed 16 Dec 2026"
+NZPM_PERMIT_SOURCE_URL = (
+    "https://gis.nzpam.govt.nz/server/rest/services/Public/"
+    "Permits_Petroleum_Layers/FeatureServer/1"
+)
 
 EXISTING_COMPANY_PROFILES = {
     "OFI": {
@@ -763,6 +767,19 @@ MASTER_RIG_OWNERS = [
             "the public homepage."
         ),
     },
+    {
+        "code": "TODD-NZ",
+        "name": "Todd Energy",
+        "country": "NZ",
+        "website": "https://toddenergy.co.nz/",
+        "source_url": "https://toddenergy.co.nz/our-business/",
+        "status": VerificationStatus.VERIFIED,
+        "notes": (
+            "Verified rig owner. Official Todd business page records "
+            "acquisition of its own Big Ben drilling rig. The rig itself is "
+            "not added in Increment A. Reviewed 16 Dec 2026."
+        ),
+    },
 ]
 
 EXISTING_CUSTOMER_PROFILES = {
@@ -882,6 +899,97 @@ MASTER_CUSTOMERS = [
         "notes": (
             "Esso Australia domain retained, but the site was unreachable "
             "during automated checks on 16 Dec 2026."
+        ),
+    },
+    {
+        "code": "TODD-NZ",
+        "name": "Todd Energy",
+        "country": "NZ",
+        "website": "https://toddenergy.co.nz/",
+        "source_url": "https://toddenergy.co.nz/our-business/",
+        "status": VerificationStatus.VERIFIED,
+        "notes": (
+            "Verified operator and 100% New Zealand owned/operated. Official "
+            "Todd business page reviewed 16 Dec 2026."
+        ),
+    },
+    {
+        "code": "OMV-NZ",
+        "name": "OMV New Zealand",
+        "country": "NZ",
+        "website": "https://www.omv.co.nz/",
+        "source_url": "https://www.omv.com/en/omv-in-new-zealand",
+        "status": VerificationStatus.VERIFIED,
+        "notes": (
+            "Verified New Zealand operator. Official OMV New Zealand page "
+            "confirms active operations and operated interests in Maari, "
+            "Pohokura and Maui. Reviewed 16 Dec 2026."
+        ),
+    },
+    {
+        "code": "BEACH-NZ",
+        "name": "Beach Energy Resources NZ (Kupe) Limited",
+        "country": "NZ",
+        "website": "https://beachenergy.com.au/",
+        "source_url": "https://beachenergy.com.au/new-zealand/",
+        "status": VerificationStatus.VERIFIED,
+        "notes": (
+            "Verified operator of the Kupe field and gas processing plant. "
+            "Distinct legal operator record from Beach Energy Australia; no "
+            "group relationship asserted. Reviewed 16 Dec 2026."
+        ),
+    },
+    {
+        "code": "WESTSIDE-NZ",
+        "name": "Westside New Zealand",
+        "country": "NZ",
+        "website": None,
+        "source_url": NZPM_PERMIT_SOURCE_URL,
+        "status": VerificationStatus.VERIFIED,
+        "notes": (
+            "Verified operator in the official NZP&M active petroleum permit "
+            "layer for PMP 38155 Kauri and PMP 38151 Rimu. Corporate website "
+            "not independently verified. Reviewed 16 Dec 2026."
+        ),
+    },
+    {
+        "code": "CHEAL-NZ",
+        "name": "Cheal Petroleum",
+        "country": "NZ",
+        "website": None,
+        "source_url": NZPM_PERMIT_SOURCE_URL,
+        "status": VerificationStatus.VERIFIED,
+        "notes": (
+            "Verified operator in the official NZP&M active petroleum permit "
+            "layer for PMP 38156 Cheal and Cardiff and PMP 60291 Cheal East. "
+            "Corporate website not independently verified. Reviewed 16 Dec "
+            "2026."
+        ),
+    },
+    {
+        "code": "MATAHIO-NZ",
+        "name": "Matahio NZ Onshore",
+        "country": "NZ",
+        "website": None,
+        "source_url": NZPM_PERMIT_SOURCE_URL,
+        "status": VerificationStatus.VERIFIED,
+        "notes": (
+            "Verified operator in the official NZP&M active petroleum permit "
+            "layer for PMP 61528 Puka, PMP 53803 Sidewinder and PMP 60454 "
+            "Supplejack. Reviewed 16 Dec 2026."
+        ),
+    },
+    {
+        "code": "TARANAKI-VENTURES-NZ",
+        "name": "Taranaki Ventures",
+        "country": "NZ",
+        "website": None,
+        "source_url": NZPM_PERMIT_SOURCE_URL,
+        "status": VerificationStatus.VERIFIED,
+        "notes": (
+            "Verified operator in the official NZP&M active petroleum permit "
+            "layer for PEP 51150 Eltham and PMP 55491 Copper Moki. Reviewed "
+            "16 Dec 2026."
         ),
     },
 ]

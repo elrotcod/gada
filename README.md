@@ -20,7 +20,7 @@ GADA is an independent, multi-user drilling activity planning application. It co
 - **Prepared ADI integration:** inbound queue endpoint, unique `Source System + External Source ID`, duplicate detection and conflict-aware foundations. No outbound ADI connection is active.
 - **Responsive UI:** desktop, laptop and tablet layouts, with a mobile off-canvas navigation drawer and bottom-sheet dialogs.
 
-The seed currently covers Australia only. New Zealand and global master records are deliberately not seeded yet: no unverified rig, owner or customer claims are invented to fill the directory. Existing ADI-labelled sample activity rows remain demonstrations of the hybrid model, not live ADI data.
+The seed covers Australia plus the 8 Founder-approved New Zealand master-data records (7 customers and 1 rig owner). No New Zealand rigs, projects or unapproved candidates are seeded; remaining global master records are deliberately not seeded yet: no unverified rig, owner or customer claims are invented to fill the directory. Existing ADI-labelled sample activity rows remain demonstrations of the hybrid model, not live ADI data.
 
 ## Stack
 
@@ -94,7 +94,7 @@ npm run build
 npm run lint
 ```
 
-Current validation result: **backend 21/21 tests passing; frontend production build passing** (one upstream Starlette/httpx deprecation warning and non-blocking oxlint style warnings).
+Current validation result: **backend 23/23 tests passing; frontend production build passing** (one upstream Starlette/httpx deprecation warning and non-blocking oxlint style warnings).
 
 ## API surface
 
