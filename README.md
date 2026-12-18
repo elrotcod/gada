@@ -20,7 +20,7 @@ GADA is an independent, multi-user drilling activity planning application. It co
 - **Prepared ADI integration:** inbound queue endpoint, unique `Source System + External Source ID`, duplicate detection and conflict-aware foundations. No outbound ADI connection is active.
 - **Responsive UI:** desktop, laptop and tablet layouts, with a mobile off-canvas navigation drawer and bottom-sheet dialogs.
 
-The seed covers Australia plus the 8 Founder-approved New Zealand master-data records (7 customers and 1 rig owner). No New Zealand rigs, projects or unapproved candidates are seeded; remaining global master records are deliberately not seeded yet: no unverified rig, owner or customer claims are invented to fill the directory. Existing ADI-labelled sample activity rows remain demonstrations of the hybrid model, not live ADI data.
+The seed covers Australia, the 8 Founder-approved New Zealand master-data records (7 customers and 1 rig owner), and a regional directory and rig increment for the Middle East, Asia and South-East Asia: 25 countries, 61 customers/operators, 30 rig owners/contractors and 57 rigs (including 46 regional rigs from official Shelf Drilling, PV Drilling, Borr Drilling, Aban Offshore, Japan Drilling and Apexindo fleet pages). 12 regional customers, 9 regional contractors and 28 regional rigs are `PARTIALLY_VERIFIED` because the official source was blocked/unreachable, dynamically loaded, or did not confirm a rig's current location/contract; the gap is recorded in each record's notes and no unconfirmed values are invented. No regional projects or activity windows are seeded (no fabricated schedules), no NZ rigs or unapproved candidates are seeded, and large dynamic or unavailable contractor fleet listings (for example ADNOC Drilling, ARO Drilling, ADES, COSL, Abraj, KDC, Velesto, Vantris, Jindal and PDSI) are listed without rigs. Existing ADI-labelled sample activity rows remain demonstrations of the hybrid model, not live ADI data.
 
 ## Stack
 
@@ -94,7 +94,7 @@ npm run build
 npm run lint
 ```
 
-Current validation result: **backend 23/23 tests passing; frontend production build passing** (one upstream Starlette/httpx deprecation warning and non-blocking oxlint style warnings).
+Current validation result: **backend 27/27 tests passing; frontend production build passing** (one upstream Starlette/httpx deprecation warning and non-blocking oxlint style warnings).
 
 ## API surface
 
@@ -155,7 +155,7 @@ Global-Aurvin-Drilling-Gantt/
 
 Intentionally **not implemented yet**:
 
-- New Zealand and global master-directory coverage (only Australia is seeded and verified).
+- Remaining global master-directory coverage: Americas, Europe, Africa and Central Asia are not seeded; contractors with dynamic or unreachable fleet listings seed directory records only, and regional rig locations/contracts marked `PARTIALLY_VERIFIED` still need confirmation.
 - User login, RBAC and per-user audit trails.
 - A live ADI sync worker or outbound ADI calls.
 - Advanced competitive-intelligence analytics.

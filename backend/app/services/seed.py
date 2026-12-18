@@ -32,6 +32,11 @@ from app.models import (
     ServiceType,
     SourceSystem,
 )
+from app.services.seed_regions import (
+    REGIONAL_CUSTOMERS,
+    REGIONAL_RIG_OWNERS,
+    REGIONAL_RIGS,
+)
 
 SERVICE_TYPES = [
     ("ML", "Mud Logging", ServiceGroup.ML, 10),
@@ -113,6 +118,26 @@ COUNTRIES = [
     ("US", "United States", "NA", "US"),
     ("GB", "United Kingdom", "EU", "GB"),
     ("BR", "Brazil", "SA", "BR"),
+    # Middle East (UAE already present)
+    ("SA", "Saudi Arabia", "ME", "SA"),
+    ("QA", "Qatar", "ME", "QA"),
+    ("KW", "Kuwait", "ME", "KW"),
+    ("OM", "Oman", "ME", "OM"),
+    ("BH", "Bahrain", "ME", "BH"),
+    ("IQ", "Iraq", "ME", "IQ"),
+    ("IR", "Iran", "ME", "IR"),
+    # Asia and South-East Asia (Indonesia already present)
+    ("IN", "India", "AS", "IN"),
+    ("PK", "Pakistan", "AS", "PK"),
+    ("BD", "Bangladesh", "AS", "BD"),
+    ("CN", "China", "AS", "CN"),
+    ("JP", "Japan", "AS", "JP"),
+    ("MM", "Myanmar", "AS", "MM"),
+    ("MY", "Malaysia", "AS", "MY"),
+    ("TH", "Thailand", "AS", "TH"),
+    ("VN", "Vietnam", "AS", "VN"),
+    ("BN", "Brunei", "AS", "BN"),
+    ("PH", "Philippines", "AS", "PH"),
 ]
 
 CUSTOMERS = [
@@ -780,7 +805,7 @@ MASTER_RIG_OWNERS = [
             "not added in Increment A. Reviewed 16 Dec 2026."
         ),
     },
-]
+] + REGIONAL_RIG_OWNERS
 
 EXISTING_CUSTOMER_PROFILES = {
     "SAN": {
@@ -992,7 +1017,7 @@ MASTER_CUSTOMERS = [
             "16 Dec 2026."
         ),
     },
-]
+] + REGIONAL_CUSTOMERS
 
 MASTER_RIGS = [
     {
@@ -1074,7 +1099,7 @@ MASTER_RIGS = [
             "post-combination contracting entity."
         ),
     },
-]
+] + REGIONAL_RIGS
 
 EXISTING_RIG_DETAILS = {
     "NTP-1": {
@@ -1169,6 +1194,7 @@ def _enrich_verification(
     website: str | None = None,
     source_url: str | None = None,
     notes: str | None = None,
+    verified_at: datetime | None = None,
 ) -> bool:
     changed = False
     if (
@@ -1183,7 +1209,7 @@ def _enrich_verification(
         != VerificationStatus.UNVERIFIED
         and getattr(record, "last_verified_at", None) is None
     ):
-        record.last_verified_at = VERIFIED_AT
+        record.last_verified_at = verified_at or VERIFIED_AT
         changed = True
     changed |= _set_if_blank(record, "website", website)
     changed |= _set_if_blank(record, "source_url", source_url)
@@ -1200,12 +1226,31 @@ def seed_master_data(db: Session) -> bool:
     only raised from UNVERIFIED to a stronger state.
     """
 
-    australia = db.scalar(select(Country).where(Country.code == "AU"))
-    if australia is None:
-        return False
-
+    regions = {region.code: region for region in db.scalars(select(Region))}
     countries = {country.code: country for country in db.scalars(select(Country))}
     changed = False
+
+    for code, name, region_code, iso in COUNTRIES:
+        if code in countries:
+            continue
+        region = regions.get(region_code)
+        if region is None:
+            continue
+        country = Country(
+            code=code,
+            name=name,
+            iso_alpha2=iso,
+            region_id=region.id,
+        )
+        db.add(country)
+        countries[code] = country
+        changed = True
+    db.flush()
+
+    australia = countries.get("AU")
+    if australia is None:
+        db.rollback()
+        return False
 
     service_types = {
         service_type.code: service_type
@@ -1315,7 +1360,7 @@ def seed_master_data(db: Session) -> bool:
                 source_url=profile["source_url"],
                 verification_status=profile["status"],
                 last_verified_at=(
-                    VERIFIED_AT
+                    profile.get("verified_at", VERIFIED_AT)
                     if profile["status"] != VerificationStatus.UNVERIFIED
                     else None
                 ),
@@ -1331,6 +1376,7 @@ def seed_master_data(db: Session) -> bool:
                 website=profile["website"],
                 source_url=profile["source_url"],
                 notes=profile["notes"],
+                verified_at=profile.get("verified_at"),
             )
     db.flush()
 
@@ -1365,7 +1411,7 @@ def seed_master_data(db: Session) -> bool:
                 source_url=profile["source_url"],
                 verification_status=profile["status"],
                 last_verified_at=(
-                    VERIFIED_AT
+                    profile.get("verified_at", VERIFIED_AT)
                     if profile["status"] != VerificationStatus.UNVERIFIED
                     else None
                 ),
@@ -1381,10 +1427,11 @@ def seed_master_data(db: Session) -> bool:
                 website=profile["website"],
                 source_url=profile["source_url"],
                 notes=profile["notes"],
+                verified_at=profile.get("verified_at"),
             )
     db.flush()
 
-    current_country = {"AU": australia}
+    current_country = countries
 
     def ensure_rig(definition: dict) -> bool:
         country = current_country.get(definition["country"], australia)
@@ -1412,7 +1459,7 @@ def seed_master_data(db: Session) -> bool:
                 source_url=definition.get("source_url"),
                 verification_status=definition["status"],
                 last_verified_at=(
-                    VERIFIED_AT
+                    definition.get("verified_at", VERIFIED_AT)
                     if definition["status"] != VerificationStatus.UNVERIFIED
                     else None
                 ),
@@ -1438,6 +1485,7 @@ def seed_master_data(db: Session) -> bool:
             website=definition.get("website"),
             source_url=definition.get("source_url"),
             notes=definition.get("notes"),
+            verified_at=definition.get("verified_at"),
         )
         return rig_changed
 

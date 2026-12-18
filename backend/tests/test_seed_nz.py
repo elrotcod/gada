@@ -203,7 +203,7 @@ def _assert_approved_nz_records(db: Session) -> None:
         assert not any(token in label for token in UNAPPROVED_NZ_TOKENS)
 
     nz_customer_ids = [customer.id for customer in customers]
-    assert db.scalar(select(func.count()).select_from(Rig)) == 11
+    assert db.scalar(select(func.count()).select_from(Rig)) == 57
     assert db.scalar(select(func.count()).select_from(Project)) == 7
     assert db.scalar(select(func.count()).select_from(ServiceCompany)) == 10
     assert db.scalar(select(func.count()).select_from(ServiceType)) == 11
@@ -247,8 +247,8 @@ def _assert_approved_nz_records(db: Session) -> None:
         )
         == 0
     )
-    assert db.scalar(select(func.count()).select_from(Customer)) == 19
-    assert db.scalar(select(func.count()).select_from(RigOwner)) == 7
+    assert db.scalar(select(func.count()).select_from(Customer)) == 61
+    assert db.scalar(select(func.count()).select_from(RigOwner)) == 30
 
 
 def test_fresh_seed_reproduces_approved_new_zealand_records(isolated_db):
