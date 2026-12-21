@@ -398,6 +398,7 @@ class TreeCustomer(EntityRef):
 class TreeCountry(EntityRef):
     activity_count: int = 0
     customers: list[TreeCustomer] = Field(default_factory=list)
+    unassigned_rigs: list[TreeRig] = Field(default_factory=list)
 
 
 class TreeRegion(EntityRef):

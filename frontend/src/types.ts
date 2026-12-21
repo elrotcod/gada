@@ -155,6 +155,7 @@ export interface TreeCustomer extends EntityRef {
 export interface TreeCountry extends EntityRef {
   activity_count: number;
   customers: TreeCustomer[];
+  unassigned_rigs: TreeRig[];
 }
 export interface TreeRegion extends EntityRef {
   activity_count: number;

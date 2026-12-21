@@ -15,6 +15,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.enums import VerificationStatus
 from app.models import ActivityWindow, Country, Customer, Project, Rig, RigOwner
 from app.models.companies import ServiceType
 from app.schemas import (
@@ -24,6 +25,7 @@ from app.schemas import (
     ProjectUpdate,
     RigCreate,
     RigOwnerCreate,
+    RigOwnerUpdate,
     RigUpdate,
     ServiceTypeCreate,
 )
@@ -73,7 +75,24 @@ def _duplicate_code(db: Session, model, code: str, *, current_id: int | None = N
     return db.scalar(stmt)
 
 
+def _validate_verification_update(record, data: dict) -> None:
+    status = data.get("verification_status", record.verification_status)
+    website = (
+        _clean(data["website"]) if "website" in data else _clean(record.website)
+    )
+    source_url = (
+        _clean(data["source_url"])
+        if "source_url" in data
+        else _clean(record.source_url)
+    )
+    if status == VerificationStatus.VERIFIED and not (website or source_url):
+        raise ValidationError(
+            "A VERIFIED record requires a source_url or website as evidence"
+        )
+
+
 def _apply_verification(record, data: dict) -> None:
+    _validate_verification_update(record, data)
     for field in ("website", "source_url", "notes"):
         if field in data:
             setattr(record, field, _clean(data[field]))
@@ -243,6 +262,52 @@ def get_rig_owner(db: Session, owner_id: int) -> RigOwner:
     return owner
 
 
+def update_rig_owner(
+    db: Session, owner_id: int, payload: RigOwnerUpdate
+) -> RigOwner:
+    owner = get_rig_owner(db, owner_id)
+    data = payload.model_dump(exclude_unset=True)
+    _validate_verification_update(owner, data)
+
+    if "name" in data:
+        name = (data["name"] or "").strip()
+        if not name:
+            raise ValidationError("Rig owner name is required")
+        existing = _duplicate_name(
+            db, RigOwner, name, current_id=owner.id
+        )
+        if existing is not None:
+            raise ConflictError(
+                f"A rig owner named '{existing.name}' already exists "
+                f"(code {existing.code})."
+            )
+        owner.name = name
+
+    if "code" in data and data["code"] is not None:
+        code = data["code"].strip()
+        if code:
+            if _duplicate_code(
+                db, RigOwner, code, current_id=owner.id
+            ) is not None:
+                raise ConflictError(f"Rig owner code '{code}' already exists.")
+            owner.code = code
+
+    if "country_id" in data:
+        _require_country(db, data["country_id"])
+        owner.country_id = data["country_id"]
+
+    if "is_active" in data and data["is_active"] is not None:
+        owner.is_active = data["is_active"]
+
+    _apply_verification(owner, data)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ConflictError("Rig owner conflicts with an existing record.") from exc
+    return owner
+
+
 # ---------------------------------------------------------------------------
 # Customers / operators
 # ---------------------------------------------------------------------------
@@ -304,6 +369,7 @@ def update_customer(
 ) -> Customer:
     customer = get_customer(db, customer_id)
     data = payload.model_dump(exclude_unset=True)
+    _validate_verification_update(customer, data)
 
     if "name" in data:
         name = (data["name"] or "").strip()
@@ -451,6 +517,7 @@ def get_rig(db: Session, rig_id: int) -> Rig:
 def update_rig(db: Session, rig_id: int, payload: RigUpdate) -> Rig:
     rig = get_rig(db, rig_id)
     data = payload.model_dump(exclude_unset=True)
+    _validate_verification_update(rig, data)
 
     new_country_id = data.get("country_id", rig.country_id)
     if new_country_id is None:

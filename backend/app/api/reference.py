@@ -18,6 +18,7 @@ from app.schemas import (
     RigCreate,
     RigOwnerCreate,
     RigOwnerRef,
+    RigOwnerUpdate,
     RigRef,
     RigUpdate,
     ServiceCompanyRead,
@@ -106,6 +107,15 @@ def create_rig_owner(
     payload: RigOwnerCreate, db: Session = Depends(get_db)
 ):
     return master_service.create_rig_owner(db, payload)
+
+
+@router.patch("/rig-owners/{owner_id}", response_model=RigOwnerRef)
+def update_rig_owner(
+    owner_id: int,
+    payload: RigOwnerUpdate,
+    db: Session = Depends(get_db),
+):
+    return master_service.update_rig_owner(db, owner_id, payload)
 
 
 @router.get("/customers", response_model=list[CustomerRef])

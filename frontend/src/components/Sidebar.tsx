@@ -31,6 +31,12 @@ function keyFor(level: SelectionLevel, id: number): string {
   return `${level}-${id}`;
 }
 
+function unassignedKeyFor(countryId: number): string {
+  return `unassigned-${countryId}`;
+}
+
+const UNASSIGNED_LABEL = "Unassigned / Unknown Customer";
+
 function LevelIcon({ level }: { level: SelectionLevel }) {
   const props = { width: 15, height: 15 };
   switch (level) {
@@ -69,8 +75,7 @@ export function Sidebar({
     setDidInitialise(true);
   }, [tree, didInitialise]);
 
-  const toggle = (level: SelectionLevel, id: number) => {
-    const key = keyFor(level, id);
+  const toggleKey = (key: string) => {
     setExpanded((current) => {
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
@@ -78,6 +83,9 @@ export function Sidebar({
       return next;
     });
   };
+
+  const toggle = (level: SelectionLevel, id: number) =>
+    toggleKey(keyFor(level, id));
 
   const expandAll = () => {
     const keys = new Set<string>();
@@ -88,6 +96,12 @@ export function Sidebar({
         for (const customer of country.customers) {
           keys.add(keyFor("customer", customer.id));
           for (const rig of customer.rigs) {
+            keys.add(keyFor("rig", rig.id));
+          }
+        }
+        if (country.unassigned_rigs.length > 0) {
+          keys.add(unassignedKeyFor(country.id));
+          for (const rig of country.unassigned_rigs) {
             keys.add(keyFor("rig", rig.id));
           }
         }
@@ -240,6 +254,55 @@ export function Sidebar({
     );
   };
 
+  const renderUnassignedGroup = (country: TreeCountry, path: string[]) => {
+    const key = unassignedKeyFor(country.id);
+    const isOpen = expanded.has(key);
+    const rigCount = country.unassigned_rigs.length;
+    return (
+      <div key={key} className="tree-branch">
+        <div
+          className="tree-row tree-level-customer"
+          role="button"
+          tabIndex={0}
+          aria-expanded={isOpen}
+          onClick={() => toggleKey(key)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              toggleKey(key);
+            }
+          }}
+        >
+          <button
+            type="button"
+            className={`tree-caret ${isOpen ? "open" : ""}`}
+            aria-label={`${isOpen ? "Collapse" : "Expand"} unassigned rigs`}
+            onClick={(event) => {
+              event.stopPropagation();
+              toggleKey(key);
+            }}
+          >
+            {isOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
+          </button>
+          <span className="tree-icon tree-icon-customer">
+            <LevelIcon level="customer" />
+          </span>
+          <span className="tree-label">{UNASSIGNED_LABEL}</span>
+          <span
+            className="tree-count"
+            title={`${rigCount} unassigned rig${rigCount === 1 ? "" : "s"}`}
+          >
+            {rigCount}
+          </span>
+        </div>
+        {isOpen &&
+          country.unassigned_rigs.map((rig) =>
+            renderRig(rig, [...path, UNASSIGNED_LABEL]),
+          )}
+      </div>
+    );
+  };
+
   const renderCountry = (country: TreeCountry, path: string[]) => {
     const key = keyFor("country", country.id);
     const isOpen = expanded.has(key);
@@ -291,6 +354,9 @@ export function Sidebar({
           country.customers.map((customer) =>
             renderCustomer(customer, [...path, country.name]),
           )}
+        {isOpen &&
+          country.unassigned_rigs.length > 0 &&
+          renderUnassignedGroup(country, [...path, country.name])}
       </div>
     );
   };

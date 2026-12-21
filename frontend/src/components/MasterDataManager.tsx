@@ -7,15 +7,18 @@ import type {
   Project,
   ProjectPayload,
   Rig,
+  RigOwner,
+  RigOwnerPayload,
   RigPayload,
   VerificationStatus,
 } from "../types";
 import { api } from "../api";
 import { Modal } from "./Modal";
+import { VerificationBadge } from "./VerificationBadge";
 import { AlertIcon, PlusIcon } from "./icons";
 
 type ToastTone = "success" | "error" | "info";
-type TabKey = "customers" | "rigs" | "projects";
+type TabKey = "customers" | "rigs" | "owners" | "projects";
 
 interface MasterDataManagerProps {
   open: boolean;
@@ -52,6 +55,19 @@ interface RigForm {
   notes: string;
   isActive: boolean;
 }
+
+interface OwnerForm {
+  name: string;
+  code: string;
+  countryId: number | null;
+  website: string;
+  sourceUrl: string;
+  verificationStatus: VerificationStatus;
+  notes: string;
+  isActive: boolean;
+}
+
+type OwnerCountryFilter = number | "unknown" | null;
 
 interface ProjectForm {
   name: string;
@@ -156,6 +172,32 @@ function rigFormFrom(rig: Rig): RigForm {
     verificationStatus: rig.verification_status,
     notes: rig.notes ?? "",
     isActive: rig.is_active,
+  };
+}
+
+function blankOwnerForm(): OwnerForm {
+  return {
+    name: "",
+    code: "",
+    countryId: null,
+    website: "",
+    sourceUrl: "",
+    verificationStatus: "UNVERIFIED",
+    notes: "",
+    isActive: true,
+  };
+}
+
+function ownerFormFrom(owner: RigOwner): OwnerForm {
+  return {
+    name: owner.name,
+    code: owner.code,
+    countryId: owner.country_id,
+    website: owner.website ?? "",
+    sourceUrl: owner.source_url ?? "",
+    verificationStatus: owner.verification_status,
+    notes: owner.notes ?? "",
+    isActive: owner.is_active ?? true,
   };
 }
 
@@ -289,6 +331,7 @@ export function MasterDataManager({
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [rigs, setRigs] = useState<Rig[]>([]);
+  const [owners, setOwners] = useState<RigOwner[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
 
   const [customerEditingId, setCustomerEditingId] = useState<number | null>(null);
@@ -304,6 +347,17 @@ export function MasterDataManager({
   );
   const [rigError, setRigError] = useState<string | null>(null);
   const [savingRig, setSavingRig] = useState(false);
+
+  const [ownerEditingId, setOwnerEditingId] = useState<number | null>(null);
+  const [ownerForm, setOwnerForm] = useState<OwnerForm>(() => blankOwnerForm());
+  const [ownerError, setOwnerError] = useState<string | null>(null);
+  const [savingOwner, setSavingOwner] = useState(false);
+  const [ownerSearch, setOwnerSearch] = useState("");
+  const [ownerCountryFilter, setOwnerCountryFilter] =
+    useState<OwnerCountryFilter>(null);
+  const [ownerVerificationFilter, setOwnerVerificationFilter] = useState<
+    VerificationStatus | ""
+  >("");
 
   const [projectEditingId, setProjectEditingId] = useState<number | null>(null);
   const [projectForm, setProjectForm] = useState<ProjectForm>(() =>
@@ -322,9 +376,11 @@ export function MasterDataManager({
 
     const nextCustomers = sortByName(bootstrap.customers);
     const nextRigs = sortByName(bootstrap.rigs);
+    const nextOwners = sortByName(bootstrap.rig_owners);
     const nextProjects = sortByName(bootstrap.projects);
     setCustomers(nextCustomers);
     setRigs(nextRigs);
+    setOwners(nextOwners);
     setProjects(nextProjects);
     setTab("customers");
 
@@ -343,6 +399,15 @@ export function MasterDataManager({
     const firstRig = nextRigs[0] ?? null;
     setRigEditingId(firstRig?.id ?? null);
     setRigForm(firstRig ? rigFormFrom(firstRig) : blankRigForm(bootstrap));
+
+    setOwnerError(null);
+    setSavingOwner(false);
+    const firstOwner = nextOwners[0] ?? null;
+    setOwnerEditingId(firstOwner?.id ?? null);
+    setOwnerForm(firstOwner ? ownerFormFrom(firstOwner) : blankOwnerForm());
+    setOwnerSearch("");
+    setOwnerCountryFilter(null);
+    setOwnerVerificationFilter("");
 
     setProjectError(null);
     setSavingProject(false);
@@ -371,13 +436,42 @@ export function MasterDataManager({
     rigEditingId != null
       ? rigs.find((rig) => rig.id === rigEditingId) ?? null
       : null;
+  const selectedOwner =
+    ownerEditingId != null
+      ? owners.find((owner) => owner.id === ownerEditingId) ?? null
+      : null;
   const selectedProject =
     projectEditingId != null
       ? projects.find((project) => project.id === projectEditingId) ?? null
       : null;
 
-  const countryName = (countryId: number | null) =>
-    countries.find((country) => country.id === countryId)?.name ?? "Unknown country";
+  const filteredOwners = useMemo(() => {
+    const query = ownerSearch.trim().toLowerCase();
+    return owners.filter((owner) => {
+      if (ownerCountryFilter === "unknown") {
+        if (owner.country_id != null) return false;
+      } else if (
+        ownerCountryFilter != null &&
+        owner.country_id !== ownerCountryFilter
+      ) {
+        return false;
+      }
+      if (
+        ownerVerificationFilter &&
+        owner.verification_status !== ownerVerificationFilter
+      ) {
+        return false;
+      }
+      if (!query) return true;
+      return (
+        owner.name.toLowerCase().includes(query) ||
+        owner.code.toLowerCase().includes(query)
+      );
+    });
+  }, [owners, ownerSearch, ownerCountryFilter, ownerVerificationFilter]);
+
+  const countryName = (countryId: number | null, emptyLabel = "Unknown country") =>
+    countries.find((country) => country.id === countryId)?.name ?? emptyLabel;
   const customerName = (id: number | null) =>
     customers.find((customer) => customer.id === id)?.name ?? null;
   const rigName = (id: number | null) =>
@@ -697,6 +791,140 @@ export function MasterDataManager({
   }
 
   // -------------------------------------------------------------------------
+  // Rig owners / contractors
+  // -------------------------------------------------------------------------
+
+  function setOwnerField<K extends keyof OwnerForm>(
+    key: K,
+    value: OwnerForm[K],
+  ): void {
+    setOwnerForm((previous) => ({ ...previous, [key]: value }));
+  }
+
+  function selectOwner(owner: RigOwner): void {
+    setOwnerEditingId(owner.id);
+    setOwnerForm(ownerFormFrom(owner));
+    setOwnerError(null);
+  }
+
+  function startNewOwner(): void {
+    setOwnerEditingId(null);
+    setOwnerForm(blankOwnerForm());
+    setOwnerError(null);
+  }
+
+  function clearOwnerFilters(): void {
+    setOwnerSearch("");
+    setOwnerCountryFilter(null);
+    setOwnerVerificationFilter("");
+  }
+
+  function validateOwner(): string | null {
+    if (!ownerForm.name.trim()) return "Rig owner name is required.";
+    if (
+      ownerForm.verificationStatus === "VERIFIED" &&
+      !ownerForm.website.trim() &&
+      !ownerForm.sourceUrl.trim()
+    ) {
+      return "A VERIFIED record requires a website or source URL as evidence.";
+    }
+    return null;
+  }
+
+  function syncOwnerInRigs(saved: RigOwner): void {
+    setRigs((previous) =>
+      previous.map((rig) =>
+        rig.rig_owner_id === saved.id ? { ...rig, rig_owner: saved } : rig,
+      ),
+    );
+  }
+
+  async function handleOwnerSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (savingOwner) return;
+    const message = validateOwner();
+    if (message) {
+      setOwnerError(message);
+      return;
+    }
+
+    const payload: RigOwnerPayload = {
+      name: ownerForm.name.trim(),
+      code: ownerForm.code.trim() || null,
+      country_id: ownerForm.countryId,
+      website: ownerForm.website.trim() || null,
+      source_url: ownerForm.sourceUrl.trim() || null,
+      verification_status: ownerForm.verificationStatus,
+      notes: ownerForm.notes.trim() || null,
+      is_active: ownerForm.isActive,
+    };
+
+    const isNew = ownerEditingId == null;
+    setSavingOwner(true);
+    setOwnerError(null);
+    try {
+      const saved = isNew
+        ? await api.createRigOwner(payload)
+        : await api.updateRigOwner(ownerEditingId, payload);
+      setOwners((previous) =>
+        sortByName(
+          isNew
+            ? [...previous, saved]
+            : previous.map((owner) =>
+                owner.id === saved.id ? saved : owner,
+              ),
+        ),
+      );
+      syncOwnerInRigs(saved);
+      setOwnerEditingId(saved.id);
+      setOwnerForm(ownerFormFrom(saved));
+      onChanged();
+      onToast(
+        "success",
+        isNew
+          ? `Added ${saved.name} to rig owners / contractors`
+          : `Updated ${saved.name}`,
+      );
+    } catch (submitError) {
+      setOwnerError(errorText(submitError));
+    } finally {
+      setSavingOwner(false);
+    }
+  }
+
+  async function toggleOwnerActive(owner: RigOwner) {
+    if (savingOwner) return;
+    setSavingOwner(true);
+    setOwnerError(null);
+    try {
+      const saved = await api.updateRigOwner(owner.id, {
+        is_active: !(owner.is_active ?? true),
+      });
+      setOwners((previous) =>
+        sortByName(
+          previous.map((item) => (item.id === saved.id ? saved : item)),
+        ),
+      );
+      syncOwnerInRigs(saved);
+      if (ownerEditingId === saved.id) {
+        setOwnerForm((previous) => ({
+          ...previous,
+          isActive: saved.is_active ?? true,
+        }));
+      }
+      onChanged();
+      onToast(
+        "success",
+        `${saved.name} ${saved.is_active ? "activated" : "deactivated"}`,
+      );
+    } catch (toggleError) {
+      setOwnerError(errorText(toggleError));
+    } finally {
+      setSavingOwner(false);
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Projects
   // -------------------------------------------------------------------------
 
@@ -827,21 +1055,33 @@ export function MasterDataManager({
       ? savingCustomer
       : tab === "rigs"
         ? savingRig
-        : savingProject;
+        : tab === "owners"
+          ? savingOwner
+          : savingProject;
   const activeFormId =
     tab === "customers"
       ? "customer-directory-form"
       : tab === "rigs"
         ? "rig-directory-form"
-        : "project-directory-form";
+        : tab === "owners"
+          ? "owner-directory-form"
+          : "project-directory-form";
   const activeEditingId =
     tab === "customers"
       ? customerEditingId
       : tab === "rigs"
         ? rigEditingId
-        : projectEditingId;
+        : tab === "owners"
+          ? ownerEditingId
+          : projectEditingId;
   const activeEntityLabel =
-    tab === "customers" ? "customer" : tab === "rigs" ? "rig" : "project";
+    tab === "customers"
+      ? "customer"
+      : tab === "rigs"
+        ? "rig"
+        : tab === "owners"
+          ? "rig owner"
+          : "project";
 
   return (
     <Modal
@@ -849,8 +1089,8 @@ export function MasterDataManager({
       onClose={onClose}
       wide
       eyebrow="Master data"
-      title="Customers, rigs & projects"
-      description="Maintain the linked drilling hierarchy. Duplicate names and codes are rejected, records are deactivated rather than deleted, and relationship-breaking edits are blocked."
+      title="Customers, rigs, owners & projects"
+      description="Maintain the linked drilling hierarchy and rig owner directory. Duplicate names and codes are rejected, records are deactivated rather than deleted, and relationship-breaking edits are blocked."
       footer={
         <>
           <span className="field-hint directory-footnote">
@@ -914,6 +1154,18 @@ export function MasterDataManager({
         <button
           type="button"
           role="tab"
+          id="master-tab-owners"
+          aria-selected={tab === "owners"}
+          aria-controls="master-panel-owners"
+          className={`directory-tab ${tab === "owners" ? "active" : ""}`}
+          onClick={() => setTab("owners")}
+        >
+          Rig owners / contractors
+          <span className="directory-tab-count">{owners.length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
           id="master-tab-projects"
           aria-selected={tab === "projects"}
           aria-controls="master-panel-projects"
@@ -969,6 +1221,10 @@ export function MasterDataManager({
                         : "s"}
                     </span>
                   </span>
+                  <VerificationBadge
+                    status={customer.verification_status}
+                    title="Customer / operator verification status"
+                  />
                   {!customer.is_active && (
                     <span className="mini-tag">Inactive</span>
                   )}
@@ -1144,6 +1400,10 @@ export function MasterDataManager({
                         "Owner not recorded"}
                     </span>
                   </span>
+                  <VerificationBadge
+                    status={rig.verification_status}
+                    title="Rig verification status"
+                  />
                   {!rig.is_active && <span className="mini-tag">Inactive</span>}
                 </button>
               ))}
@@ -1365,6 +1625,264 @@ export function MasterDataManager({
                 Country and customer can only be changed while this rig has no
                 linked projects or activities. Existing project and activity
                 links are preserved.
+              </p>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {tab === "owners" && (
+        <div
+          id="master-panel-owners"
+          role="tabpanel"
+          aria-labelledby="master-tab-owners"
+          className="company-manager"
+        >
+          <aside className="company-list-panel">
+            <button
+              type="button"
+              className="button button-subtle company-add"
+              onClick={startNewOwner}
+            >
+              <PlusIcon width={15} height={15} />
+              Add rig owner
+            </button>
+            <div className="directory-filters">
+              <label className="search-field">
+                <input
+                  type="search"
+                  value={ownerSearch}
+                  placeholder="Search rig owners…"
+                  aria-label="Search rig owners by name or code"
+                  onChange={(event) => setOwnerSearch(event.target.value)}
+                />
+              </label>
+              <label className="filter-field">
+                <select
+                  aria-label="Filter rig owners by country"
+                  value={ownerCountryFilter ?? ""}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setOwnerCountryFilter(
+                      value === ""
+                        ? null
+                        : value === "unknown"
+                          ? "unknown"
+                          : Number(value),
+                    );
+                  }}
+                >
+                  <option value="">All countries</option>
+                  <option value="unknown">Unknown / Not recorded</option>
+                  {countries.map((country) => (
+                    <option key={country.id} value={country.id}>
+                      {country.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="filter-field">
+                <select
+                  aria-label="Filter rig owners by verification status"
+                  value={ownerVerificationFilter}
+                  onChange={(event) =>
+                    setOwnerVerificationFilter(
+                      event.target.value as VerificationStatus | "",
+                    )
+                  }
+                >
+                  <option value="">All verification statuses</option>
+                  {VERIFICATION_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {(ownerSearch.trim() ||
+                ownerCountryFilter != null ||
+                ownerVerificationFilter) && (
+                <button
+                  type="button"
+                  className="button button-subtle clear-filters"
+                  onClick={clearOwnerFilters}
+                >
+                  Clear filters
+                </button>
+              )}
+              <span className="field-hint directory-filter-summary">
+                Showing {filteredOwners.length} of {owners.length} rig owner
+                {owners.length === 1 ? "" : "s"}
+              </span>
+            </div>
+            <div className="company-list">
+              {filteredOwners.map((owner) => (
+                <button
+                  key={owner.id}
+                  type="button"
+                  className={`company-list-item ${
+                    owner.id === ownerEditingId ? "selected" : ""
+                  }`}
+                  onClick={() => selectOwner(owner)}
+                >
+                  <span className="company-swatch directory-swatch" aria-hidden="true">
+                    {(owner.name.trim()[0] ?? "?").toUpperCase()}
+                  </span>
+                  <span className="company-list-copy">
+                    <strong>{owner.name}</strong>
+                    <span>
+                      {owner.code} ·{" "}
+                      {countryName(owner.country_id, "Country not recorded")}
+                    </span>
+                  </span>
+                  <VerificationBadge
+                    status={owner.verification_status}
+                    title="Rig owner verification status"
+                  />
+                  {!(owner.is_active ?? true) && (
+                    <span className="mini-tag">Inactive</span>
+                  )}
+                </button>
+              ))}
+              {owners.length === 0 && (
+                <p className="field-hint">
+                  No rig owners yet. Add the first rig owner or contractor.
+                </p>
+              )}
+              {owners.length > 0 && filteredOwners.length === 0 && (
+                <p className="field-hint">No rig owners match these filters.</p>
+              )}
+            </div>
+          </aside>
+
+          <div className="company-editor">
+            <div className="company-editor-head">
+              <div className="company-editor-head-copy">
+                <span className="eyebrow">
+                  {ownerEditingId == null
+                    ? "New rig owner / contractor"
+                    : `Rig owner #${ownerEditingId}`}
+                </span>
+                <div className="directory-editor-title-row">
+                  <h3>{ownerForm.name.trim() || "Untitled rig owner"}</h3>
+                  {selectedOwner && (
+                    <button
+                      type="button"
+                      className="button button-subtle directory-status-action"
+                      onClick={() => void toggleOwnerActive(selectedOwner)}
+                      disabled={savingOwner}
+                    >
+                      {(selectedOwner.is_active ?? true) ? "Deactivate" : "Activate"}
+                    </button>
+                  )}
+                </div>
+                <p>
+                  {selectedOwner
+                    ? `${countryName(
+                        selectedOwner.country_id,
+                        "Country not recorded",
+                      )} · ${
+                        (selectedOwner.is_active ?? true) ? "Active" : "Inactive"
+                      } · Last verified ${formatVerified(
+                        selectedOwner.last_verified_at,
+                      )}`
+                    : "Not saved yet. Add the rig owner / contractor below."}
+                </p>
+              </div>
+            </div>
+
+            {ownerError && (
+              <div className="form-alert" role="alert">
+                <AlertIcon width={17} height={17} />
+                <span>{ownerError}</span>
+              </div>
+            )}
+
+            <form
+              id="owner-directory-form"
+              className="form"
+              onSubmit={handleOwnerSubmit}
+              noValidate
+            >
+              <div className="form-grid">
+                <label className="field">
+                  <span>Rig owner / contractor name</span>
+                  <input
+                    type="text"
+                    value={ownerForm.name}
+                    maxLength={160}
+                    placeholder="e.g. Noble Drilling"
+                    onChange={(event) =>
+                      setOwnerField("name", event.target.value)
+                    }
+                  />
+                </label>
+                <label className="field">
+                  <span>
+                    Code{" "}
+                    <em>
+                      {ownerEditingId == null
+                        ? "optional · generated if blank"
+                        : "optional · leave unchanged if blank"}
+                    </em>
+                  </span>
+                  <input
+                    type="text"
+                    value={ownerForm.code}
+                    maxLength={48}
+                    placeholder="e.g. NOBLE"
+                    onChange={(event) =>
+                      setOwnerField("code", event.target.value)
+                    }
+                  />
+                </label>
+                <label className="field">
+                  <span>
+                    Country <em>optional</em>
+                  </span>
+                  <select
+                    value={ownerForm.countryId ?? ""}
+                    onChange={(event) =>
+                      setOwnerField(
+                        "countryId",
+                        event.target.value ? Number(event.target.value) : null,
+                      )
+                    }
+                  >
+                    <option value="">Unknown / not recorded</option>
+                    {countries.map((country) => (
+                      <option key={country.id} value={country.id}>
+                        {country.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <EvidenceFields
+                  form={ownerForm}
+                  onChange={(field, value) => {
+                    if (field === "verificationStatus") {
+                      setOwnerField(
+                        "verificationStatus",
+                        value as VerificationStatus,
+                      );
+                    } else {
+                      setOwnerField(field, value);
+                    }
+                  }}
+                />
+              </div>
+
+              <ActiveToggle
+                checked={ownerForm.isActive}
+                onChange={(checked) => setOwnerField("isActive", checked)}
+                title="Active in rig owners / contractors"
+                description="Inactive rig owners remain attached to existing rigs but are marked as retired in this directory."
+              />
+
+              <p className="company-danger-hint">
+                Rig owners are stored separately from customers / operators.
+                Editing an owner does not modify existing rigs, projects or
+                activities.
               </p>
             </form>
           </div>

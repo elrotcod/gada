@@ -445,6 +445,36 @@
   margin-top: 0;
 }
 
+.directory-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.directory-filters .search-field,
+.directory-filters .filter-field {
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+}
+
+.directory-filters .filter-field select {
+  width: 100%;
+  max-width: none;
+}
+
+.directory-filters .clear-filters {
+  align-self: flex-start;
+  min-height: 30px;
+  padding: 5px 8px;
+}
+
+.directory-filter-summary {
+  margin-top: 0;
+}
+
 @media (max-width: 720px) {
   .directory-footnote {
     max-width: none;

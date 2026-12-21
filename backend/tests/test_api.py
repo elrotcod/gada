@@ -43,6 +43,401 @@ def test_bootstrap_contains_australia_sample(client):
     assert any(c["code"] == "SAN" for c in australia["customers"])
 
 
+def test_hierarchy_includes_every_rig_without_inventing_customers(client):
+    bootstrap = client.get("/api/v1/bootstrap").json()
+    hierarchy = bootstrap["hierarchy"]
+    rigs = bootstrap["rigs"]
+    rigs_by_id = {rig["id"]: rig for rig in rigs}
+    customers_by_id = {customer["id"]: customer for customer in bootstrap["customers"]}
+
+    tree_rig_ids: list[int] = []
+    unassigned_country: dict[int, int] = {}
+    assigned_customer: dict[int, int] = {}
+    for region in hierarchy["regions"]:
+        for country in region["countries"]:
+            for rig in country["unassigned_rigs"]:
+                tree_rig_ids.append(rig["id"])
+                unassigned_country[rig["id"]] = country["id"]
+            for customer in country["customers"]:
+                assert customer["id"] in customers_by_id
+                for rig in customer["rigs"]:
+                    tree_rig_ids.append(rig["id"])
+                    assigned_customer[rig["id"]] = customer["id"]
+
+    assert len(tree_rig_ids) == len(set(tree_rig_ids)) == len(rigs)
+    assert set(tree_rig_ids) == set(rigs_by_id)
+
+    for rig_id, country_id in unassigned_country.items():
+        rig = rigs_by_id[rig_id]
+        assert rig["customer_id"] is None
+        assert rig["country_id"] == country_id
+    for rig_id, customer_id in assigned_customer.items():
+        rig = rigs_by_id[rig_id]
+        assert rig["customer_id"] == customer_id
+
+    skyros = next(rig for rig in rigs if rig["code"] == "TO-SKYROS")
+    assert skyros["customer_id"] is None
+    assert skyros["id"] in unassigned_country
+    assert skyros["id"] not in assigned_customer
+
+    tree = client.get("/api/v1/hierarchy/tree")
+    assert tree.status_code == 200
+    tree_rig_ids_again = [
+        rig["id"]
+        for region in tree.json()["regions"]
+        for country in region["countries"]
+        for rig in country["unassigned_rigs"]
+    ] + [
+        rig["id"]
+        for region in tree.json()["regions"]
+        for country in region["countries"]
+        for customer in country["customers"]
+        for rig in customer["rigs"]
+    ]
+    assert sorted(tree_rig_ids_again) == sorted(tree_rig_ids)
+
+
+def test_rig_owner_directory_update_verification_and_guards(client):
+    bootstrap = client.get("/api/v1/bootstrap").json()
+    australia = next(country for country in bootstrap["countries"] if country["code"] == "AU")
+    other_country = next(
+        country for country in bootstrap["countries"] if country["id"] != australia["id"]
+    )
+    rig_count = len(client.get("/api/v1/rigs").json())
+    activity_count = len(client.get("/api/v1/activities").json())
+    existing_owner = next(
+        owner for owner in bootstrap["rig_owners"] if owner["code"] == "NOBLE"
+    )
+
+    created = client.post(
+        "/api/v1/rig-owners",
+        json={
+            "name": "Stage1 Contractor",
+            "code": "STAGE1-OWNER",
+            "country_id": australia["id"],
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert created.status_code == 201, created.text
+    owner = created.json()
+    owner_id = owner["id"]
+
+    partial = client.patch(
+        f"/api/v1/rig-owners/{owner_id}",
+        json={"name": "Stage1 Contractor Renamed"},
+    )
+    assert partial.status_code == 200, partial.text
+    assert partial.json()["name"] == "Stage1 Contractor Renamed"
+    assert partial.json()["verification_status"] == "UNVERIFIED"
+    assert partial.json()["source_url"] is None
+    assert partial.json()["website"] is None
+
+    missing_evidence = client.patch(
+        f"/api/v1/rig-owners/{owner_id}",
+        json={"verification_status": "VERIFIED"},
+    )
+    assert missing_evidence.status_code == 422
+
+    updated = client.patch(
+        f"/api/v1/rig-owners/{owner_id}",
+        json={
+            "name": "Stage1 Contractor Final",
+            "code": "STAGE1-OWNER-2",
+            "country_id": other_country["id"],
+            "website": "https://stage1-contractor.example",
+            "source_url": "https://stage1-contractor.example/evidence",
+            "verification_status": "VERIFIED",
+            "notes": "Explicit evidence checked",
+            "is_active": False,
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    body = updated.json()
+    assert body["name"] == "Stage1 Contractor Final"
+    assert body["code"] == "STAGE1-OWNER-2"
+    assert body["country_id"] == other_country["id"]
+    assert body["website"] == "https://stage1-contractor.example"
+    assert body["source_url"] == "https://stage1-contractor.example/evidence"
+    assert body["verification_status"] == "VERIFIED"
+    assert body["notes"] == "Explicit evidence checked"
+    assert body["is_active"] is False
+
+    searched = client.get("/api/v1/rig-owners", params={"q": "Stage1 Contractor"})
+    assert searched.status_code == 200
+    assert any(item["id"] == owner_id for item in searched.json())
+    by_country = client.get(
+        "/api/v1/rig-owners", params={"country_id": other_country["id"]}
+    )
+    assert any(item["id"] == owner_id for item in by_country.json())
+    by_old_country = client.get(
+        "/api/v1/rig-owners", params={"country_id": australia["id"]}
+    )
+    assert all(item["id"] != owner_id for item in by_old_country.json())
+
+    cleared_country = client.patch(
+        f"/api/v1/rig-owners/{owner_id}",
+        json={"country_id": None},
+    )
+    assert cleared_country.status_code == 200, cleared_country.text
+    assert cleared_country.json()["country_id"] is None
+    assert cleared_country.json()["verification_status"] == "VERIFIED"
+
+    duplicate_name = client.patch(
+        f"/api/v1/rig-owners/{owner_id}",
+        json={"name": existing_owner["name"].lower()},
+    )
+    assert duplicate_name.status_code == 409
+    duplicate_code = client.patch(
+        f"/api/v1/rig-owners/{owner_id}",
+        json={"code": existing_owner["code"].lower()},
+    )
+    assert duplicate_code.status_code == 409
+    invalid_country = client.patch(
+        f"/api/v1/rig-owners/{owner_id}",
+        json={"country_id": 999999},
+    )
+    assert invalid_country.status_code == 422
+    missing_owner = client.patch(
+        "/api/v1/rig-owners/999999",
+        json={"name": "Nobody"},
+    )
+    assert missing_owner.status_code == 404
+
+    assert len(client.get("/api/v1/rigs").json()) == rig_count
+    assert len(client.get("/api/v1/activities").json()) == activity_count
+
+
+def test_partial_updates_preserve_verified_evidence_invariant(client):
+    bootstrap = client.get("/api/v1/bootstrap").json()
+    australia = next(c for c in bootstrap["countries"] if c["code"] == "AU")
+
+    def fetch(path: str, item_id: int) -> dict:
+        response = client.get(path)
+        assert response.status_code == 200, response.text
+        return next(item for item in response.json() if item["id"] == item_id)
+
+    # Rig owner: both evidence fields are required while VERIFIED.
+    owner_created = client.post(
+        "/api/v1/rig-owners",
+        json={
+            "name": "Evidence Owner",
+            "code": "EVIDENCE-OWNER",
+            "country_id": australia["id"],
+            "website": "https://evidence-owner.example",
+            "source_url": "https://evidence-owner.example/source",
+            "verification_status": "VERIFIED",
+        },
+    )
+    assert owner_created.status_code == 201, owner_created.text
+    owner_id = owner_created.json()["id"]
+
+    owner_rejected = client.patch(
+        f"/api/v1/rig-owners/{owner_id}",
+        json={
+            "name": "Evidence Owner Mutated",
+            "website": None,
+            "source_url": None,
+        },
+    )
+    assert owner_rejected.status_code == 422, owner_rejected.text
+    assert "requires a source_url or website" in owner_rejected.json()["detail"]
+    owner_stored = fetch("/api/v1/rig-owners", owner_id)
+    assert owner_stored["name"] == "Evidence Owner"
+    assert owner_stored["verification_status"] == "VERIFIED"
+    assert owner_stored["website"] == "https://evidence-owner.example"
+    assert (
+        owner_stored["source_url"] == "https://evidence-owner.example/source"
+    )
+
+    owner_clear_website = client.patch(
+        f"/api/v1/rig-owners/{owner_id}", json={"website": None}
+    )
+    assert owner_clear_website.status_code == 200, owner_clear_website.text
+    assert owner_clear_website.json()["website"] is None
+    assert (
+        owner_clear_website.json()["source_url"]
+        == "https://evidence-owner.example/source"
+    )
+    assert owner_clear_website.json()["verification_status"] == "VERIFIED"
+
+    owner_restored = client.patch(
+        f"/api/v1/rig-owners/{owner_id}",
+        json={
+            "website": "https://evidence-owner.example",
+            "source_url": "https://evidence-owner.example/source",
+        },
+    )
+    assert owner_restored.status_code == 200, owner_restored.text
+
+    owner_clear_source = client.patch(
+        f"/api/v1/rig-owners/{owner_id}", json={"source_url": None}
+    )
+    assert owner_clear_source.status_code == 200, owner_clear_source.text
+    assert (
+        owner_clear_source.json()["website"]
+        == "https://evidence-owner.example"
+    )
+    assert owner_clear_source.json()["source_url"] is None
+    assert owner_clear_source.json()["verification_status"] == "VERIFIED"
+
+    owner_downgraded = client.patch(
+        f"/api/v1/rig-owners/{owner_id}",
+        json={
+            "website": None,
+            "source_url": None,
+            "verification_status": "PARTIALLY_VERIFIED",
+        },
+    )
+    assert owner_downgraded.status_code == 200, owner_downgraded.text
+    assert owner_downgraded.json()["verification_status"] == "PARTIALLY_VERIFIED"
+    assert owner_downgraded.json()["website"] is None
+    assert owner_downgraded.json()["source_url"] is None
+
+    # Customer: the shared update helper enforces the same invariant.
+    customer_created = client.post(
+        "/api/v1/customers",
+        json={
+            "name": "Evidence Operator",
+            "code": "EVIDENCE-CUSTOMER",
+            "country_id": australia["id"],
+            "website": "https://evidence-customer.example",
+            "source_url": "https://evidence-customer.example/source",
+            "verification_status": "VERIFIED",
+        },
+    )
+    assert customer_created.status_code == 201, customer_created.text
+    customer_id = customer_created.json()["id"]
+
+    customer_rejected = client.patch(
+        f"/api/v1/customers/{customer_id}",
+        json={
+            "name": "Evidence Operator Mutated",
+            "website": None,
+            "source_url": None,
+        },
+    )
+    assert customer_rejected.status_code == 422, customer_rejected.text
+    assert "requires a source_url or website" in customer_rejected.json()["detail"]
+    customer_stored = fetch("/api/v1/customers", customer_id)
+    assert customer_stored["name"] == "Evidence Operator"
+    assert customer_stored["verification_status"] == "VERIFIED"
+    assert customer_stored["website"] == "https://evidence-customer.example"
+    assert (
+        customer_stored["source_url"]
+        == "https://evidence-customer.example/source"
+    )
+
+    customer_clear_website = client.patch(
+        f"/api/v1/customers/{customer_id}", json={"website": None}
+    )
+    assert customer_clear_website.status_code == 200, customer_clear_website.text
+    assert customer_clear_website.json()["website"] is None
+    assert (
+        customer_clear_website.json()["source_url"]
+        == "https://evidence-customer.example/source"
+    )
+    assert customer_clear_website.json()["verification_status"] == "VERIFIED"
+
+    customer_restored = client.patch(
+        f"/api/v1/customers/{customer_id}",
+        json={"website": "https://evidence-customer.example"},
+    )
+    assert customer_restored.status_code == 200, customer_restored.text
+
+    customer_clear_source = client.patch(
+        f"/api/v1/customers/{customer_id}", json={"source_url": None}
+    )
+    assert customer_clear_source.status_code == 200, customer_clear_source.text
+    assert (
+        customer_clear_source.json()["website"]
+        == "https://evidence-customer.example"
+    )
+    assert customer_clear_source.json()["source_url"] is None
+    assert customer_clear_source.json()["verification_status"] == "VERIFIED"
+
+    customer_downgraded = client.patch(
+        f"/api/v1/customers/{customer_id}",
+        json={
+            "website": None,
+            "source_url": None,
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert customer_downgraded.status_code == 200, customer_downgraded.text
+    assert customer_downgraded.json()["verification_status"] == "UNVERIFIED"
+    assert customer_downgraded.json()["website"] is None
+    assert customer_downgraded.json()["source_url"] is None
+
+    # Rig: the shared update helper enforces the same invariant.
+    rig_created = client.post(
+        "/api/v1/rigs",
+        json={
+            "name": "Evidence Rig",
+            "code": "EVIDENCE-RIG",
+            "country_id": australia["id"],
+            "website": "https://evidence-rig.example",
+            "source_url": "https://evidence-rig.example/source",
+            "verification_status": "VERIFIED",
+        },
+    )
+    assert rig_created.status_code == 201, rig_created.text
+    rig_id = rig_created.json()["id"]
+
+    rig_rejected = client.patch(
+        f"/api/v1/rigs/{rig_id}",
+        json={
+            "name": "Evidence Rig Mutated",
+            "website": None,
+            "source_url": None,
+        },
+    )
+    assert rig_rejected.status_code == 422, rig_rejected.text
+    assert "requires a source_url or website" in rig_rejected.json()["detail"]
+    rig_stored = fetch("/api/v1/rigs", rig_id)
+    assert rig_stored["name"] == "Evidence Rig"
+    assert rig_stored["verification_status"] == "VERIFIED"
+    assert rig_stored["website"] == "https://evidence-rig.example"
+    assert rig_stored["source_url"] == "https://evidence-rig.example/source"
+
+    rig_clear_website = client.patch(
+        f"/api/v1/rigs/{rig_id}", json={"website": None}
+    )
+    assert rig_clear_website.status_code == 200, rig_clear_website.text
+    assert rig_clear_website.json()["website"] is None
+    assert (
+        rig_clear_website.json()["source_url"]
+        == "https://evidence-rig.example/source"
+    )
+    assert rig_clear_website.json()["verification_status"] == "VERIFIED"
+
+    rig_restored = client.patch(
+        f"/api/v1/rigs/{rig_id}",
+        json={"website": "https://evidence-rig.example"},
+    )
+    assert rig_restored.status_code == 200, rig_restored.text
+
+    rig_clear_source = client.patch(
+        f"/api/v1/rigs/{rig_id}", json={"source_url": None}
+    )
+    assert rig_clear_source.status_code == 200, rig_clear_source.text
+    assert rig_clear_source.json()["website"] == "https://evidence-rig.example"
+    assert rig_clear_source.json()["source_url"] is None
+    assert rig_clear_source.json()["verification_status"] == "VERIFIED"
+
+    rig_downgraded = client.patch(
+        f"/api/v1/rigs/{rig_id}",
+        json={
+            "website": None,
+            "source_url": None,
+            "verification_status": "UNVERIFIED",
+        },
+    )
+    assert rig_downgraded.status_code == 200, rig_downgraded.text
+    assert rig_downgraded.json()["verification_status"] == "UNVERIFIED"
+    assert rig_downgraded.json()["website"] is None
+    assert rig_downgraded.json()["source_url"] is None
+
+
 def test_activity_list_has_company_consolidated_service_types(sample_activities):
     assert len(sample_activities) >= 16
     first = sample_activities[0]

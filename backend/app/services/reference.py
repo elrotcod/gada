@@ -95,6 +95,26 @@ def list_source_systems(db: Session) -> list[SourceSystem]:
     )
 
 
+def _tree_rig(
+    rig: Rig, rig_counts: dict[int, int], project_counts: dict[int, int]
+) -> TreeRig:
+    return TreeRig(
+        id=rig.id,
+        code=rig.code,
+        name=rig.name,
+        activity_count=rig_counts.get(rig.id, 0),
+        projects=[
+            TreeProject(
+                id=project.id,
+                code=project.code,
+                name=project.name,
+                activity_count=project_counts.get(project.id, 0),
+            )
+            for project in rig.projects
+        ],
+    )
+
+
 def build_hierarchy(db: Session) -> HierarchyTree:
     regions = db.scalars(
         select(Region)
@@ -106,6 +126,16 @@ def build_hierarchy(db: Session) -> HierarchyTree:
         )
         .order_by(Region.name)
     ).all()
+
+    unassigned_rigs = db.scalars(
+        select(Rig)
+        .options(selectinload(Rig.projects))
+        .where(Rig.customer_id.is_(None))
+        .order_by(Rig.name)
+    ).all()
+    unassigned_by_country: dict[int, list[Rig]] = {}
+    for rig in unassigned_rigs:
+        unassigned_by_country.setdefault(rig.country_id, []).append(rig)
 
     rows = db.execute(
         select(
@@ -144,26 +174,10 @@ def build_hierarchy(db: Session) -> HierarchyTree:
         for country in region.countries:
             tree_customers: list[TreeCustomer] = []
             for customer in country.customers:
-                tree_rigs: list[TreeRig] = []
-                for rig in customer.rigs:
-                    tree_projects = [
-                        TreeProject(
-                            id=project.id,
-                            code=project.code,
-                            name=project.name,
-                            activity_count=project_counts.get(project.id, 0),
-                        )
-                        for project in rig.projects
-                    ]
-                    tree_rigs.append(
-                        TreeRig(
-                            id=rig.id,
-                            code=rig.code,
-                            name=rig.name,
-                            activity_count=rig_counts.get(rig.id, 0),
-                            projects=tree_projects,
-                        )
-                    )
+                tree_rigs = [
+                    _tree_rig(rig, rig_counts, project_counts)
+                    for rig in customer.rigs
+                ]
                 tree_customers.append(
                     TreeCustomer(
                         id=customer.id,
@@ -180,6 +194,10 @@ def build_hierarchy(db: Session) -> HierarchyTree:
                     name=country.name,
                     activity_count=country_counts.get(country.id, 0),
                     customers=tree_customers,
+                    unassigned_rigs=[
+                        _tree_rig(rig, rig_counts, project_counts)
+                        for rig in unassigned_by_country.get(country.id, [])
+                    ],
                 )
             )
         tree_regions.append(

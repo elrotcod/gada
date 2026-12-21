@@ -149,6 +149,12 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  updateRigOwner: (id: number, payload: Partial<RigOwnerPayload>) =>
+    request<RigOwner>(`/rig-owners/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
   customers: (params: { q?: string; countryId?: number | null } = {}) => {
     const search = new URLSearchParams();
     if (params.q?.trim()) search.set("q", params.q.trim());
