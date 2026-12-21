@@ -15,6 +15,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    text,
 )
 from sqlalchemy.orm import Mapped, relationship, mapped_column
 
@@ -67,6 +68,7 @@ class ServiceCompany(Base, TimestampMixin):
             create_constraint=False,
         ),
         default=VerificationStatus.UNVERIFIED,
+        server_default=text("'UNVERIFIED'"),
         nullable=False,
         index=True,
     )
@@ -108,6 +110,7 @@ class ServiceType(Base, TimestampMixin):
             create_constraint=False,
         ),
         default=VerificationStatus.UNVERIFIED,
+        server_default=text("'UNVERIFIED'"),
         nullable=False,
         index=True,
     )

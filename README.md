@@ -84,9 +84,14 @@ Open <http://127.0.0.1:5173>. Vite proxies `/api` to `http://127.0.0.1:8000`.
 ## Verification
 
 ```powershell
-# Backend
+# Backend SQLite suite
 cd backend
-..\.venv\Scripts\python.exe -m pytest -q
+..\.venv\Scripts\python.exe -m pytest tests -q
+
+# Backend PostgreSQL integration suite (throwaway local PostgreSQL 16)
+$env:GADA_PG_TEST_MODE = "ephemeral"
+..\.venv\Scripts\python.exe -m pytest tests_pg -q
+Remove-Item Env:GADA_PG_TEST_MODE
 
 # Frontend
 cd frontend
@@ -94,7 +99,30 @@ npm run build
 npm run lint
 ```
 
-Current validation result: **backend 27/27 tests passing; frontend production build passing** (one upstream Starlette/httpx deprecation warning and non-blocking oxlint style warnings).
+Current validation result: **backend 30/30 SQLite tests passing; PostgreSQL integration 79/79 tests passing; frontend production build passing** (one upstream Starlette/httpx deprecation warning and non-blocking oxlint style warnings).
+
+### PostgreSQL integration tests
+
+The isolated suite lives in `backend/tests_pg/` and never imports the application engine or the local `scripts/dev.py` launcher. It fails closed unless either:
+
+- `TEST_DATABASE_URL` points to an explicit loopback test database whose name ends in `_test` or `_test_<suffix>` (used by CI with a `postgres:16-alpine` service container and database `gad_test`), or
+- `GADA_PG_TEST_MODE=ephemeral` starts a throwaway PostgreSQL 16 server via `pgserver` in the OS temporary directory on a random port.
+
+The guards refuse port `55156`, `.pgdata-test`, any `.pgdata*` directory, repository-local data directories, non-test database names, and any fallback to `DATABASE_URL`. Each test runs inside a rolled-back savepoint so the database stays empty between tests.
+
+The five ORM `verification_status` columns declare the same `'UNVERIFIED'` database server default as migration `7a1c2e9d4b30`, so `alembic upgrade head` followed by `alembic check` reports zero metadata drift on a fresh PostgreSQL 16 database.
+
+### Continuous integration
+
+GitHub Actions runs the CI workflow (`.github/workflows/ci.yml`) on every push to `main` and every pull request targeting `main`. It uses least-privilege permissions (`contents: read`), requires no secrets, and cancels superseded runs on the same ref.
+
+| Job | Runner | Validation steps |
+| --- | --- | --- |
+| Backend tests | `ubuntu-latest`, Python 3.11 | Install `backend/requirements-dev.txt`, then run `python -m pytest tests -q` from `backend/` against the isolated SQLite test database (30 tests). |
+| Backend PostgreSQL integration | `ubuntu-latest`, Python 3.11, `postgres:16-alpine` service (`gad_test`) | Install `backend/requirements-dev.txt`, then run `python -m pytest tests_pg -q` from `backend/` with an explicit `TEST_DATABASE_URL` and a `pg_isready` health check. |
+| Frontend lint and build | `ubuntu-latest`, Node 24 | `npm ci`, `npm run lint` (0 errors), and `npm run build` (`tsc -b && vite build`) from `frontend/`. |
+
+Browser end-to-end tests are planned for a later Stage 2 increment.
 
 ## API surface
 
