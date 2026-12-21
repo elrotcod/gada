@@ -29,7 +29,7 @@ The seed covers Australia, the 8 Founder-approved New Zealand master-data record
 | Frontend | React 19, TypeScript, Vite 8, custom SVG/CSS Gantt renderer |
 | Backend | FastAPI, Pydantic v2, SQLAlchemy 2, Alembic |
 | Database | PostgreSQL 16 |
-| Tests | pytest + FastAPI TestClient (isolated SQLite test database) |
+| Tests | pytest + FastAPI TestClient (isolated SQLite tests); isolated PostgreSQL integration suite; Playwright Chromium E2E |
 
 ## Quick start
 
@@ -97,9 +97,17 @@ Remove-Item Env:GADA_PG_TEST_MODE
 cd frontend
 npm run build
 npm run lint
+
+# Playwright Chromium E2E (requires an explicit disposable *_test database)
+$env:TEST_DATABASE_URL = "postgresql+psycopg://postgres:postgres@127.0.0.1:5432/gad_e2e_test"
+$env:VITE_API_BASE_URL = "http://127.0.0.1:8010/api/v1"
+npx playwright install chromium
+npm run test:e2e
+Remove-Item Env:TEST_DATABASE_URL
+Remove-Item Env:VITE_API_BASE_URL
 ```
 
-Current validation result: **backend 30/30 SQLite tests passing; PostgreSQL integration 79/79 tests passing; frontend production build passing** (one upstream Starlette/httpx deprecation warning and non-blocking oxlint style warnings).
+Current validation result: **backend 30/30 SQLite tests passing; PostgreSQL integration 79/79 tests passing; Alembic metadata drift check clean; frontend lint 0 errors and production build passing; Playwright Chromium E2E 5/5 passing twice against isolated ephemeral PostgreSQL** (one upstream Starlette/httpx deprecation warning and non-blocking oxlint style warnings).
 
 ### PostgreSQL integration tests
 
@@ -121,8 +129,20 @@ GitHub Actions runs the CI workflow (`.github/workflows/ci.yml`) on every push t
 | Backend tests | `ubuntu-latest`, Python 3.11 | Install `backend/requirements-dev.txt`, then run `python -m pytest tests -q` from `backend/` against the isolated SQLite test database (30 tests). |
 | Backend PostgreSQL integration | `ubuntu-latest`, Python 3.11, `postgres:16-alpine` service (`gad_test`) | Install `backend/requirements-dev.txt`, then run `python -m pytest tests_pg -q` from `backend/` with an explicit `TEST_DATABASE_URL` and a `pg_isready` health check. |
 | Frontend lint and build | `ubuntu-latest`, Node 24 | `npm ci`, `npm run lint` (0 errors), and `npm run build` (`tsc -b && vite build`) from `frontend/`. |
+| Frontend Playwright E2E | `ubuntu-latest`, Python 3.11, Node 24, `postgres:16-alpine` service (`gad_e2e_test`) | Install backend and frontend dependencies, `npx playwright install --with-deps chromium`, then `npm run test:e2e` from `frontend/` against the dedicated test database and ports; failure-only Playwright artifacts are uploaded for 7 days. |
 
-Browser end-to-end tests are planned for a later Stage 2 increment.
+### Playwright end-to-end tests
+
+The Stage 3 browser suite lives in `frontend/e2e/` and runs Chromium only via `npm run test:e2e` (`@playwright/test`). It starts its own isolated backend on `127.0.0.1:8010` and Vite dev server on `127.0.0.1:4173`; it never uses the live application ports (`8000`, `5173`) or the Founder PostgreSQL port (`55156`).
+
+Safety is enforced at every layer:
+
+- `TEST_DATABASE_URL` is mandatory and must use `postgresql+psycopg://`, loopback host, explicit non-reserved port and a database name ending in `_test` or `_test_<suffix>`; there is no fallback to `DATABASE_URL`.
+- `backend/scripts/e2e_server.py` resets the public schema, applies Alembic migrations and serves the app against that validated test database with the application engine created inside the server process.
+- `VITE_API_BASE_URL` must match `http://127.0.0.1:8010/api/v1`; the Playwright fixture also aborts and fails any request to a non-loopback host or a live-service port.
+- A global teardown invokes `backend/scripts/e2e_cleanup.py` with the validated test database to remove leftover `E2E-*` activities. Playwright uses one worker, no retries, failure-only screenshots/traces and video off.
+
+The suite covers startup/API health, the 57-rig hierarchy (57 total, 19 assigned, 38 unassigned, no duplicates), Master Data directories and Rig Owner search/country/verification filters, and the full activity create → edit → reload persistence → delete lifecycle using unique titles.
 
 ## API surface
 
@@ -165,8 +185,13 @@ Global-Aurvin-Drilling-Gantt/
 │   │   └── main.py           # App factory, lifespan seed, middleware
 │   ├── alembic/              # Migrations
 │   ├── scripts/dev.py        # Embedded PostgreSQL + migrate + serve
-│   └── tests/                # API and integration-foundation tests
+│   ├── scripts/e2e_server.py # Isolated E2E backend launcher
+│   ├── scripts/e2e_cleanup.py# E2E leftover-activity cleanup
+│   ├── tests/                # API and integration-foundation tests
+│   └── tests_pg/             # Isolated PostgreSQL integration suite
 ├── frontend/
+│   ├── e2e/                  # Playwright Chromium journeys + safety guards
+│   ├── playwright.config.ts  # Dedicated E2E ports/env and web servers
 │   └── src/
 │       ├── components/       # Gantt, sidebar, toolbar, modals
 │       ├── styles/           # Design system and responsive layout
