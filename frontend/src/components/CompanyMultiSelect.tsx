@@ -39,6 +39,7 @@ export function CompanyMultiSelect({
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return companies
+      .filter((company) => company.is_active !== false)
       .filter((company) => !selectedIds.includes(company.id))
       .filter(
         (company) =>
@@ -80,6 +81,7 @@ export function CompanyMultiSelect({
                   : `${company.service_types.length} service type${
                       company.service_types.length === 1 ? "" : "s"
                     }`}
+                {company.is_active === false ? " · Inactive" : ""}
               </em>
             </span>
             <button

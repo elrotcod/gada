@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type {
   Activity,
+  ActivityConflict,
   ActivityPayload,
   ActivityStatus,
   Bootstrap,
@@ -12,7 +13,7 @@ import type {
   Selection,
   ServiceType,
 } from "../types";
-import { api } from "../api";
+import { ApiError, api } from "../api";
 import {
   addDays,
   daysBetweenInclusive,
@@ -69,11 +70,17 @@ interface FormState extends Hierarchy {
 }
 
 function projectForRig(bootstrap: Bootstrap, rigId: number) {
-  return bootstrap.projects.find((project) => project.rig_id === rigId) ?? null;
+  return (
+    bootstrap.projects.find(
+      (project) => project.rig_id === rigId && project.is_active !== false,
+    ) ?? null
+  );
 }
 
 function countryHasChain(bootstrap: Bootstrap, countryId: number): boolean {
-  return bootstrap.rigs.some((rig) => rig.country_id === countryId);
+  return bootstrap.rigs.some(
+    (rig) => rig.country_id === countryId && rig.is_active !== false,
+  );
 }
 
 function pickCountry(bootstrap: Bootstrap, regionId: number) {
@@ -89,7 +96,7 @@ function pickCountry(bootstrap: Bootstrap, regionId: number) {
 
 function pickRigForCustomer(bootstrap: Bootstrap, customerId: number) {
   const options = bootstrap.rigs.filter(
-    (rig) => rig.customer_id === customerId,
+    (rig) => rig.customer_id === customerId && rig.is_active !== false,
   );
   return (
     options.find((rig) => projectForRig(bootstrap, rig.id) != null) ??
@@ -106,6 +113,7 @@ function pickRigForCountry(
   const options = bootstrap.rigs.filter(
     (rig) =>
       rig.country_id === countryId &&
+      rig.is_active !== false &&
       (customerId == null ||
         rig.customer_id === customerId ||
         rig.customer_id == null),
@@ -300,6 +308,14 @@ function errorText(error: unknown): string {
   return "Something went wrong. Please try again.";
 }
 
+function formSignature(form: FormState): string {
+  return JSON.stringify({
+    ...form,
+    companyIds: [...form.companyIds].sort((a, b) => a - b),
+    serviceTypeIds: [...form.serviceTypeIds].sort((a, b) => a - b),
+  });
+}
+
 function formatDateTime(value: string | null): string {
   if (!value) return "—";
   const parsed = new Date(value);
@@ -340,6 +356,10 @@ export function ActivityModal({
   const [overrides, setOverrides] = useState<Override[]>([]);
   const [loadingOverrides, setLoadingOverrides] = useState(false);
   const [quickAdd, setQuickAdd] = useState<QuickAddKind | null>(null);
+  const [conflicts, setConflicts] = useState<ActivityConflict[]>([]);
+  const [initialForm, setInitialForm] = useState<FormState>(() =>
+    buildCreateForm(bootstrap, selection),
+  );
 
   useEffect(() => {
     bootstrapRef.current = bootstrap;
@@ -349,15 +369,16 @@ export function ActivityModal({
   useEffect(() => {
     if (!open) return;
     setError(null);
+    setConflicts([]);
     setSaving(false);
     setDeleting(false);
     setOverrides([]);
     setQuickAdd(null);
-    setForm(
-      activity
-        ? buildEditForm(activity)
-        : buildCreateForm(bootstrapRef.current, selection),
-    );
+    const nextForm = activity
+      ? buildEditForm(activity)
+      : buildCreateForm(bootstrapRef.current, selection);
+    setForm(nextForm);
+    setInitialForm(nextForm);
 
     if (activity && activity.source_system.code !== "MANUAL") {
       let alive = true;
@@ -388,6 +409,9 @@ export function ActivityModal({
       ),
     [refs.countries, form.regionId],
   );
+  const originalCustomerId = activity?.customer_id ?? null;
+  const originalRigId = activity?.rig_id ?? null;
+  const originalProjectId = activity?.project_id ?? null;
   const customers = useMemo(
     () => {
       const rigCustomers = new Set(
@@ -397,29 +421,51 @@ export function ActivityModal({
           .filter((id): id is number => id != null),
       );
       return refs.customers
-        .filter((customer) => customer.country_id === form.countryId)
+        .filter(
+          (customer) =>
+            customer.country_id === form.countryId &&
+            (customer.is_active !== false ||
+              customer.id === form.customerId ||
+              customer.id === originalCustomerId),
+        )
         .sort((a, b) => {
           const aLinked = rigCustomers.has(a.id) ? 0 : 1;
           const bLinked = rigCustomers.has(b.id) ? 0 : 1;
           return aLinked - bLinked || a.name.localeCompare(b.name);
         });
     },
-    [refs.customers, refs.rigs, form.countryId],
+    [
+      refs.customers,
+      refs.rigs,
+      form.countryId,
+      form.customerId,
+      originalCustomerId,
+    ],
   );
   const rigs = useMemo(
     () =>
       refs.rigs.filter(
         (rig) =>
           rig.country_id === form.countryId &&
+          (rig.is_active !== false ||
+            rig.id === form.rigId ||
+            rig.id === originalRigId) &&
           (form.customerId == null ||
             rig.customer_id === form.customerId ||
             rig.customer_id == null),
       ),
-    [refs.rigs, form.customerId, form.countryId],
+    [refs.rigs, form.customerId, form.countryId, form.rigId, originalRigId],
   );
   const projects = useMemo(
-    () => refs.projects.filter((project) => project.rig_id === form.rigId),
-    [refs.projects, form.rigId],
+    () =>
+      refs.projects.filter(
+        (project) =>
+          project.rig_id === form.rigId &&
+          (project.is_active !== false ||
+            project.id === form.projectId ||
+            project.id === originalProjectId),
+      ),
+    [refs.projects, form.rigId, form.projectId, originalProjectId],
   );
   const selectedCompanies = useMemo(
     () =>
@@ -584,6 +630,28 @@ export function ActivityModal({
     setForm((previous) => ({ ...previous, [key]: value }));
   }
 
+  const dirty = useMemo(
+    () => formSignature(form) !== formSignature(initialForm),
+    [form, initialForm],
+  );
+
+  function requestClose(): void {
+    if (saving || deleting) return;
+    // A quick-add panel is a child of this dialog: close it first so the
+    // activity form (and any unsaved work in it) is never lost by accident.
+    if (quickAdd) {
+      setQuickAdd(null);
+      return;
+    }
+    if (dirty) {
+      const confirmed = window.confirm(
+        "Discard unsaved changes to this activity?",
+      );
+      if (!confirmed) return;
+    }
+    onClose();
+  }
+
   function changeRegion(regionId: number | null): void {
     const country =
       regionId != null ? pickCountry(refs, regionId) : null;
@@ -619,11 +687,26 @@ export function ActivityModal({
   }
 
   function changeCustomer(customerId: number | null): void {
-    const rig =
-      customerId != null
-        ? pickRigForCountry(refs, form.countryId as number, customerId)
-        : pickRigForCountry(refs, form.countryId as number, null);
+    if (customerId == null) {
+      const rig = refs.rigs.find((item) => item.id === form.rigId) ?? null;
+      if (rig && rig.customer_id != null) {
+        const owner = refs.customers.find(
+          (customer) => customer.id === rig.customer_id,
+        );
+        setError(
+          `Customer cannot be cleared while rig '${rig.name}' belongs to ${
+            owner?.name ?? "a customer"
+          }. Clear Rig or select a rig without a customer first.`,
+        );
+        return;
+      }
+      setError(null);
+      setForm((previous) => ({ ...previous, customerId: null }));
+      return;
+    }
+    const rig = pickRigForCountry(refs, form.countryId as number, customerId);
     const project = rig ? projectForRig(refs, rig.id) : null;
+    setError(null);
     setForm((previous) => ({
       ...previous,
       customerId,
@@ -633,11 +716,23 @@ export function ActivityModal({
   }
 
   function changeRig(rigId: number | null): void {
+    if (rigId == null) {
+      // Clearing the rig preserves region/country/customer and removes the
+      // rig-scoped project.
+      setError(null);
+      setForm((previous) => ({
+        ...previous,
+        rigId: null,
+        projectId: null,
+      }));
+      return;
+    }
     const rig = refs.rigs.find((item) => item.id === rigId) ?? null;
     const country = rig
       ? refs.countries.find((item) => item.id === rig.country_id) ?? null
       : null;
     const project = rig ? projectForRig(refs, rig.id) : null;
+    setError(null);
     setForm((previous) => ({
       ...previous,
       regionId: country?.region_id ?? previous.regionId,
@@ -708,26 +803,36 @@ export function ActivityModal({
     }
     if (kind === "customer") {
       const customer = record as Customer;
+      const country =
+        next.countries.find((item) => item.id === customer.country_id) ?? null;
       setForm((previous) => ({
         ...previous,
-        customerId: customer.id,
+        regionId: country?.region_id ?? previous.regionId,
         countryId: customer.country_id,
+        customerId: customer.id,
+        // A brand-new customer has no rigs yet; never retain an unrelated rig
+        // or project from the previous hierarchy.
+        rigId: null,
+        projectId: null,
       }));
     } else if (kind === "rig") {
       const rig = record as Rig;
-      const country = next.countries.find(
-        (item) => item.id === rig.country_id,
-      );
+      const country =
+        next.countries.find((item) => item.id === rig.country_id) ?? null;
       setForm((previous) => ({
         ...previous,
         regionId: country?.region_id ?? previous.regionId,
         countryId: rig.country_id,
-        customerId: rig.customer_id ?? previous.customerId,
+        // The rig's own customer link is authoritative.
+        customerId: rig.customer_id,
         rigId: rig.id,
         projectId: null,
       }));
     } else {
       const company = record as Company;
+      const companyForId = (id: number) =>
+        next.companies.find((item) => item.id === id) ??
+        (id === company.id ? company : null);
       setForm((previous) => {
         const companyIds = previous.companyIds.includes(company.id)
           ? previous.companyIds
@@ -737,10 +842,13 @@ export function ActivityModal({
         if (activity) {
           return { ...previous, companyIds, primaryCompanyId };
         }
-        const offered = company.service_types.map((type) => type.id);
-        const kept = previous.serviceTypeIds.filter((id) =>
-          offered.includes(id),
+        const offered = new Set(
+          companyIds.flatMap(
+            (id) =>
+              companyForId(id)?.service_types.map((type) => type.id) ?? [],
+          ),
         );
+        const kept = previous.serviceTypeIds.filter((id) => offered.has(id));
         return {
           ...previous,
           companyIds,
@@ -748,9 +856,9 @@ export function ActivityModal({
           serviceTypeIds:
             kept.length > 0
               ? kept
-              : offered.length > 0
-                ? [...previous.serviceTypeIds, offered[0]]
-                : previous.serviceTypeIds,
+              : offered.size > 0
+                ? [offered.values().next().value as number]
+                : [],
         };
       });
     }
@@ -807,6 +915,7 @@ export function ActivityModal({
     if (saving || deleting) return;
     const message = validate();
     if (message) {
+      setConflicts([]);
       setError(message);
       return;
     }
@@ -839,6 +948,7 @@ export function ActivityModal({
 
     setSaving(true);
     setError(null);
+    setConflicts([]);
     try {
       if (activity) {
         const saved = await api.updateActivity(activity.id, payload);
@@ -850,6 +960,9 @@ export function ActivityModal({
         onToast("success", `Created ${saved.gad_activity_id}`);
       }
     } catch (submitError) {
+      setConflicts(
+        submitError instanceof ApiError ? submitError.conflicts : [],
+      );
       setError(errorText(submitError));
     } finally {
       setSaving(false);
@@ -867,6 +980,7 @@ export function ActivityModal({
 
     setDeleting(true);
     setError(null);
+    setConflicts([]);
     try {
       await api.deleteActivity(activity.id);
       onDeleted(activity);
@@ -881,7 +995,7 @@ export function ActivityModal({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={requestClose}
       eyebrow={activity ? "Activity window" : "New activity window"}
       title={activity ? activity.title : "Add to the operational plan"}
       description={
@@ -906,7 +1020,7 @@ export function ActivityModal({
             <button
               type="button"
               className="button button-subtle"
-              onClick={onClose}
+              onClick={requestClose}
               disabled={saving || deleting}
             >
               Cancel
@@ -950,7 +1064,23 @@ export function ActivityModal({
         {error && (
           <div className="form-alert" role="alert">
             <AlertIcon width={17} height={17} />
-            <span>{error}</span>
+            <div className="form-alert-body">
+              <span>{error}</span>
+              {conflicts.length > 0 && (
+                <ul className="conflict-list">
+                  {conflicts.map((conflict) => (
+                    <li key={conflict.activity_id}>
+                      <strong>{conflict.gad_activity_id}</strong>{" "}
+                      <span>{conflict.title}</span>
+                      <em>
+                        {formatDate(conflict.start_date)} →{" "}
+                        {formatDate(conflict.end_date)}
+                      </em>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
         )}
 
@@ -1112,7 +1242,6 @@ export function ActivityModal({
                       : "Search rigs, owners or types…"
                 }
                 disabled={form.countryId == null}
-                clearable={false}
                 onChange={changeRig}
                 onCreate={() => setQuickAdd("rig")}
                 createLabel="Add drilling rig"

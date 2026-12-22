@@ -479,8 +479,8 @@ def test_manual_activity_crud_and_validation(client, sample_activities):
         "project_id": template["project_id"],
         "service_company_id": template["service_company_id"],
         "service_type_ids": [t["id"] for t in template["service_types"]],
-        "start_date": "2027-02-01",
-        "end_date": "2027-02-10",
+        "start_date": "2027-02-21",
+        "end_date": "2027-02-28",
         "status": "PLANNED",
         "notes": "created by test",
     }
@@ -493,10 +493,10 @@ def test_manual_activity_crud_and_validation(client, sample_activities):
 
     updated = client.patch(
         f"/api/v1/activities/{activity_id}",
-        json={"end_date": "2027-02-12", "status": "CONFIRMED"},
+        json={"end_date": "2027-03-01", "status": "CONFIRMED"},
     )
     assert updated.status_code == 200
-    assert updated.json()["end_date"] == "2027-02-12"
+    assert updated.json()["end_date"] == "2027-03-01"
     assert updated.json()["status"] == "CONFIRMED"
 
     bad = client.patch(

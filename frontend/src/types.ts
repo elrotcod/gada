@@ -103,6 +103,14 @@ export interface Project extends EntityRef {
   is_active: boolean;
 }
 
+export interface ActivityConflict {
+  activity_id: number;
+  gad_activity_id: string;
+  title: string;
+  start_date: string;
+  end_date: string;
+}
+
 export interface Activity {
   id: number;
   gad_activity_id: string;

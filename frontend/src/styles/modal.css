@@ -150,6 +150,42 @@
   flex: none;
 }
 
+.form-alert-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.conflict-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conflict-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 7px;
+  border: 1px solid rgba(153, 27, 27, 0.18);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.conflict-list li strong {
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.conflict-list li em {
+  font-style: normal;
+  font-size: 10px;
+  opacity: 0.82;
+}
+
 .form-section {
   margin-top: 17px;
   padding-top: 16px;

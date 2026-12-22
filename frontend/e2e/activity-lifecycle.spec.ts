@@ -51,8 +51,8 @@ test.describe("Activity lifecycle", () => {
     await createDialog
       .getByLabel("GADA review status")
       .selectOption("PLANNED");
-    await createDialog.getByLabel("Start date").fill("2027-01-10");
-    await createDialog.getByLabel("End date").fill("2027-01-24");
+    await createDialog.getByLabel("Start date").fill("2027-04-15");
+    await createDialog.getByLabel("End date").fill("2027-04-29");
     await createDialog.getByLabel(/^Notes/).fill(createdNotes);
     await createDialog
       .getByRole("button", { name: "Create activity" })
@@ -87,8 +87,8 @@ test.describe("Activity lifecycle", () => {
       title: createdTitle,
       status: "PLANNED",
       notes: createdNotes,
-      start_date: "2027-01-10",
-      end_date: "2027-01-24",
+      start_date: "2027-04-15",
+      end_date: "2027-04-29",
       customer: { name: "Beach Energy" },
       rig: { name: "Atlas Predator 2" },
       project: { name: "Perth Basin Exploration 2027" },
@@ -105,15 +105,15 @@ test.describe("Activity lifecycle", () => {
     await expect(editDialog.getByLabel(/^Title/)).toHaveValue(createdTitle);
     await expect(editDialog.getByLabel(/^Notes/)).toHaveValue(createdNotes);
     await expect(editDialog.getByLabel("Start date")).toHaveValue(
-      "2027-01-10",
+      "2027-04-15",
     );
-    await expect(editDialog.getByLabel("End date")).toHaveValue("2027-01-24");
+    await expect(editDialog.getByLabel("End date")).toHaveValue("2027-04-29");
 
     await editDialog.getByLabel(/^Title/).fill(updatedTitle);
     await editDialog
       .getByLabel("GADA review status")
       .selectOption("CONFIRMED");
-    await editDialog.getByLabel("End date").fill("2027-02-05");
+    await editDialog.getByLabel("End date").fill("2027-05-05");
     await editDialog.getByLabel(/^Notes/).fill(updatedNotes);
     await editDialog.getByRole("button", { name: "Save changes" }).click();
 
@@ -143,8 +143,8 @@ test.describe("Activity lifecycle", () => {
       title: updatedTitle,
       status: "CONFIRMED",
       notes: updatedNotes,
-      start_date: "2027-01-10",
-      end_date: "2027-02-05",
+      start_date: "2027-04-15",
+      end_date: "2027-05-05",
     });
 
     // Reload the browser and verify the updated activity persisted.

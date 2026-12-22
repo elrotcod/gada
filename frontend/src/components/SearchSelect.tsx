@@ -100,7 +100,12 @@ export function SearchSelect({
         choose(option);
       }
     } else if (event.key === "Escape") {
-      setOpen(false);
+      if (open) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.nativeEvent.stopImmediatePropagation();
+        setOpen(false);
+      }
     }
   }
 

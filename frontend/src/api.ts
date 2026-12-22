@@ -1,5 +1,6 @@
 import type {
   Activity,
+  ActivityConflict,
   ActivityFilters,
   ActivityPayload,
   Bootstrap,
@@ -21,15 +22,60 @@ import type {
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 
+export interface ApiErrorDetails {
+  code?: string;
+  rigId?: number;
+  rigName?: string;
+  conflicts?: ActivityConflict[];
+}
+
 export class ApiError extends Error {
   status: number;
   detail: string;
+  code: string | null;
+  rigId: number | null;
+  rigName: string | null;
+  conflicts: ActivityConflict[];
 
-  constructor(status: number, detail: string) {
+  constructor(
+    status: number,
+    detail: string,
+    details: ApiErrorDetails = {},
+  ) {
     super(detail);
     this.status = status;
     this.detail = detail;
+    this.code = details.code ?? null;
+    this.rigId = details.rigId ?? null;
+    this.rigName = details.rigName ?? null;
+    this.conflicts = details.conflicts ?? [];
   }
+}
+
+function parseConflicts(value: unknown): ActivityConflict[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (item == null || typeof item !== "object") return [];
+    const row = item as Record<string, unknown>;
+    if (
+      typeof row.activity_id !== "number" ||
+      typeof row.gad_activity_id !== "string" ||
+      typeof row.title !== "string" ||
+      typeof row.start_date !== "string" ||
+      typeof row.end_date !== "string"
+    ) {
+      return [];
+    }
+    return [
+      {
+        activity_id: row.activity_id,
+        gad_activity_id: row.gad_activity_id,
+        title: row.title,
+        start_date: row.start_date,
+        end_date: row.end_date,
+      },
+    ];
+  });
 }
 
 async function request<T>(
@@ -46,18 +92,26 @@ async function request<T>(
 
   if (!response.ok) {
     let detail = `Request failed (${response.status})`;
+    const details: ApiErrorDetails = {};
     try {
-      const body = await response.json();
+      const body = (await response.json()) as Record<string, unknown>;
       if (typeof body.detail === "string") detail = body.detail;
       else if (Array.isArray(body.detail)) {
         detail = body.detail
-          .map((item: { msg?: string }) => item.msg ?? "Validation error")
+          .map(
+            (item: { msg?: string }) =>
+              item?.msg ?? "Validation error",
+          )
           .join("; ");
       }
+      if (typeof body.code === "string") details.code = body.code;
+      if (typeof body.rig_id === "number") details.rigId = body.rig_id;
+      if (typeof body.rig_name === "string") details.rigName = body.rig_name;
+      details.conflicts = parseConflicts(body.conflicts);
     } catch {
       // Keep the HTTP fallback message.
     }
-    throw new ApiError(response.status, detail);
+    throw new ApiError(response.status, detail, details);
   }
 
   if (response.status === 204) return undefined as T;

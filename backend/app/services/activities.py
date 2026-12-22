@@ -260,6 +260,7 @@ def _validate_dimensions(
     project_id: int | None,
     service_company_id: int | None,
     service_company_ids: list[int] | None = None,
+    existing_activity: ActivityWindow | None = None,
 ) -> tuple[
     Region,
     Country,
@@ -290,9 +291,23 @@ def _validate_dimensions(
 
     customer: Customer | None
     if customer_id is None:
-        # Keep the verified rig/customer relation when the form leaves it
-        # blank. Unknown stays blank if the rig has no known customer.
-        customer = rig.customer
+        if rig.customer_id is not None:
+            # Grandfather a historical record that already stored no customer
+            # on the same assigned rig; clearing a linked customer is rejected.
+            if not (
+                existing_activity is not None
+                and existing_activity.rig_id == rig.id
+                and existing_activity.customer_id is None
+            ):
+                owner = rig.customer.name if rig.customer else "a customer"
+                raise ValidationError(
+                    f"Customer cannot be cleared while the selected rig "
+                    f"'{rig.name}' belongs to {owner}. Clear Rig or select a "
+                    "rig without a customer first."
+                )
+            customer = None
+        else:
+            customer = rig.customer
     else:
         customer = db.get(Customer, customer_id)
         if customer is None:
@@ -316,6 +331,54 @@ def _validate_dimensions(
         elif project.customer_id != customer.id:
             raise ValidationError(
                 "Project does not match the selected customer"
+            )
+
+    existing_rig_id = existing_activity.rig_id if existing_activity else None
+    existing_customer_id = (
+        existing_activity.customer_id if existing_activity else None
+    )
+    existing_project_id = (
+        existing_activity.project_id if existing_activity else None
+    )
+    existing_company_ids: set[int] = set()
+    if existing_activity is not None:
+        existing_company_ids = {
+            item.id for item in existing_activity.service_companies
+        }
+        if existing_activity.service_company_id is not None:
+            existing_company_ids.add(existing_activity.service_company_id)
+
+    if not rig.is_active and rig.id != existing_rig_id:
+        raise ValidationError(
+            f"Rig '{rig.name}' is inactive and cannot be newly linked. "
+            "Select an active rig instead."
+        )
+    if (
+        customer is not None
+        and not customer.is_active
+        and customer.id != existing_customer_id
+    ):
+        raise ValidationError(
+            f"Customer '{customer.name}' is inactive and cannot be newly "
+            "linked. Select an active customer or leave it blank."
+        )
+    if (
+        project is not None
+        and not project.is_active
+        and project.id != existing_project_id
+    ):
+        raise ValidationError(
+            f"Project '{project.name}' is inactive and cannot be newly "
+            "linked. Select an active project or leave it blank."
+        )
+    for linked_company in companies:
+        if (
+            not linked_company.is_active
+            and linked_company.id not in existing_company_ids
+        ):
+            raise ValidationError(
+                f"Service company '{linked_company.name}' is inactive and "
+                "cannot be newly linked. Select an active company instead."
             )
 
     return region, country, customer, rig, project, company, companies
@@ -342,6 +405,57 @@ def _check_duplicate(
             "An activity with this Source System + External Source ID "
             f"already exists ({existing.gad_activity_id})."
         )
+
+
+def _check_rig_overlap(
+    db: Session,
+    *,
+    rig: Rig,
+    start_date: date,
+    end_date: date,
+    exclude_activity_id: int | None = None,
+) -> None:
+    stmt = (
+        select(ActivityWindow)
+        .where(
+            ActivityWindow.rig_id == rig.id,
+            ActivityWindow.start_date <= end_date,
+            ActivityWindow.end_date >= start_date,
+        )
+        .order_by(ActivityWindow.start_date, ActivityWindow.id)
+    )
+    if exclude_activity_id is not None:
+        stmt = stmt.where(ActivityWindow.id != exclude_activity_id)
+    conflicts = list(db.scalars(stmt).all())
+    if not conflicts:
+        return
+
+    conflict_rows = [
+        {
+            "activity_id": item.id,
+            "gad_activity_id": item.gad_activity_id,
+            "title": item.title,
+            "start_date": item.start_date.isoformat(),
+            "end_date": item.end_date.isoformat(),
+        }
+        for item in conflicts
+    ]
+    summary = "; ".join(
+        f"{row['gad_activity_id']} — {row['title']} "
+        f"({row['start_date']} to {row['end_date']})"
+        for row in conflict_rows
+    )
+    raise ConflictError(
+        f"Rig '{rig.name}' already has a scheduled activity in this date "
+        f"range ({start_date.isoformat()} to {end_date.isoformat()}): {summary}. "
+        "Choose non-overlapping dates or a different rig.",
+        extra={
+            "code": "RIG_OVERLAP",
+            "rig_id": rig.id,
+            "rig_name": rig.name,
+            "conflicts": conflict_rows,
+        },
+    )
 
 
 def _serialise(value: Any) -> Any:
@@ -428,6 +542,12 @@ def _apply_create(db: Session, payload: ActivityCreate) -> ActivityWindow:
         raise ValidationError("End date must be on or after start date")
 
     _check_duplicate(db, source.id, payload.external_source_id)
+    _check_rig_overlap(
+        db,
+        rig=rig,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+    )
 
     title = (payload.title or "").strip()
     if not title:
@@ -539,7 +659,7 @@ def update_activity(
         project,
         company,
         companies,
-    ) = _validate_dimensions(db, **dimensions)
+    ) = _validate_dimensions(db, **dimensions, existing_activity=activity)
 
     old_company_ids = sorted(existing_company_ids)
     new_company_ids = sorted(item.id for item in companies)
@@ -605,6 +725,19 @@ def update_activity(
         activity.external_source_id,
         exclude_activity_id=activity.id,
     )
+    schedule_changed = (
+        rig.id != activity.rig_id
+        or start_date != activity.start_date
+        or end_date != activity.end_date
+    )
+    if schedule_changed:
+        _check_rig_overlap(
+            db,
+            rig=rig,
+            start_date=start_date,
+            end_date=end_date,
+            exclude_activity_id=activity.id,
+        )
 
     is_sourced = source.kind != SourceKind.MANUAL
 
