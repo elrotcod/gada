@@ -213,6 +213,23 @@
   font-style: normal;
 }
 
+.company-chip-primary {
+  padding: 2px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 750;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.company-chip-primary:hover {
+  border-color: var(--gold-strong);
+  color: var(--ink);
+}
+
 .company-chip-remove {
   display: inline-flex;
   align-items: center;

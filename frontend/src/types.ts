@@ -17,6 +17,8 @@ export type ServiceGroup = "ML" | "MWD" | "LWD" | "DD" | "OTHERS";
 
 export type ViewMode = "week" | "month" | "quarter" | "year";
 
+export type GanttMode = "service_company" | "clients" | "rigs" | "country";
+
 export type VerificationStatus =
   | "VERIFIED"
   | "PARTIALLY_VERIFIED"
@@ -212,6 +214,116 @@ export interface ActivityFilters {
   status: ActivityStatus | "";
   companyId: number | null;
   serviceTypeId: number | null;
+}
+
+export interface ReportMonth {
+  key: string;
+  label: string;
+}
+
+export interface ReportCompanyLegendEntry {
+  id: number;
+  name: string;
+  code: string;
+  color: string;
+  accent_color: string;
+  is_active: boolean;
+  count: number;
+}
+
+export interface ReportCompanyRole {
+  id: number;
+  name: string;
+  code: string;
+  role: string;
+}
+
+export interface ReportActivityRow {
+  id: number;
+  gad_activity_id: string;
+  title: string;
+  status: ActivityStatus;
+  status_label: string;
+  start_date: string;
+  end_date: string;
+  region: string;
+  country: string;
+  customer: string | null;
+  customer_verification: string | null;
+  rig: string;
+  rig_id: number;
+  rig_active: boolean;
+  rig_verification: string;
+  rig_owner: string | null;
+  rig_owner_verification: string | null;
+  rig_contractor: string | null;
+  rig_type: string | null;
+  rig_location: string | null;
+  well: string;
+  project: string | null;
+  primary_company: string;
+  primary_company_code: string;
+  primary_company_verification: string;
+  secondary_companies: string[];
+  all_companies: string[];
+  company_roles: ReportCompanyRole[];
+  service_types: string[];
+  source_system: string;
+  source_system_code: string;
+  external_source_id: string | null;
+  source_status: string | null;
+  source_confidence: number | null;
+  source_url: string | null;
+  sync_status: string;
+  sync_status_label: string;
+  is_manually_verified: boolean;
+  last_synced_at: string | null;
+  field_override_count: number;
+  notes: string | null;
+  role: string | null;
+  group_key?: string;
+  group_label?: string;
+  group_color?: string;
+  group_accent?: string;
+}
+
+export interface ReportGroup {
+  key: string;
+  label: string;
+  meta: string;
+  color: string;
+  accent_color: string;
+  is_inactive: boolean;
+  bars: number;
+  activity_count: number;
+  activities: ReportActivityRow[];
+}
+
+export interface ReportTotals {
+  activity_count: number;
+  bar_count: number;
+  group_count: number;
+  status_counts: Record<string, number>;
+  sync_counts: Record<string, number>;
+  status_labels: Record<string, string>;
+  sync_labels: Record<string, string>;
+}
+
+export interface ReportDataset {
+  report_type: string;
+  generated_at: string;
+  report_date: string;
+  group_by: GanttMode;
+  group_by_label: string;
+  period_start: string;
+  period_end: string;
+  months: ReportMonth[];
+  filter_summary: string[];
+  totals: ReportTotals;
+  company_legend: ReportCompanyLegendEntry[];
+  groups: ReportGroup[];
+  activities: ReportActivityRow[];
+  data_note: string;
 }
 
 export interface ActivityPayload {

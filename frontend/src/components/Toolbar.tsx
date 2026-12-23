@@ -2,6 +2,7 @@ import type {
   ActivityFilters,
   ActivityStatus,
   Bootstrap,
+  GanttMode,
   Selection,
   ViewMode,
 } from "../types";
@@ -24,13 +25,26 @@ interface ToolbarProps {
   loading: boolean;
   view: ViewMode;
   zoom: number;
+  ganttMode: GanttMode;
   onSearchChange: (value: string) => void;
   onFiltersChange: (filters: ActivityFilters) => void;
   onViewChange: (view: ViewMode) => void;
+  onGanttModeChange: (mode: GanttMode) => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onZoomReset: () => void;
 }
+
+const GANTT_MODE_OPTIONS: {
+  value: GanttMode;
+  label: string;
+  short: string;
+}[] = [
+  { value: "service_company", label: "By Service Company", short: "Company" },
+  { value: "clients", label: "By Clients", short: "Clients" },
+  { value: "rigs", label: "By Rigs", short: "Rigs" },
+  { value: "country", label: "By Country", short: "Country" },
+];
 
 const VIEW_OPTIONS: { value: ViewMode; label: string; short: string }[] = [
   { value: "week", label: "Week", short: "W" },
@@ -48,9 +62,11 @@ export function Toolbar({
   loading,
   view,
   zoom,
+  ganttMode,
   onSearchChange,
   onFiltersChange,
   onViewChange,
+  onGanttModeChange,
   onZoomIn,
   onZoomOut,
   onZoomReset,
@@ -132,6 +148,29 @@ export function Toolbar({
               <ZoomInIcon width={16} height={16} />
             </button>
           </div>
+        </div>
+      </div>
+
+      <div className="gantt-mode-row">
+        <span className="gantt-mode-label">Group Gantt by</span>
+        <div
+          className="segmented gantt-mode-switch"
+          role="group"
+          aria-label="Gantt grouping"
+        >
+          {GANTT_MODE_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className={ganttMode === option.value ? "active" : ""}
+              aria-pressed={ganttMode === option.value}
+              onClick={() => onGanttModeChange(option.value)}
+              title={`${option.label} view`}
+            >
+              <span className="view-full">{option.label}</span>
+              <span className="view-short">{option.short}</span>
+            </button>
+          ))}
         </div>
       </div>
 

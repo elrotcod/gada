@@ -479,6 +479,164 @@ def test_inactive_historical_links_remain_editable(client, masters):
     assert body["service_company"]["is_active"] is False
 
 
+def test_update_refreshes_primary_company_and_counts_secondary_links(
+    client, masters
+):
+    bootstrap = masters.bootstrap
+    ml = next(
+        item["id"] for item in bootstrap["service_types"] if item["code"] == "ML"
+    )
+    primary = masters.company(service_type_ids=[ml])
+    secondary = masters.company(service_type_ids=[ml])
+    customer = masters.customer()
+    rig = masters.rig(customer_id=customer["id"])
+    created = _create(
+        client,
+        masters,
+        rig=rig,
+        customer_id=customer["id"],
+        company_id=primary["id"],
+        service_type_ids=[ml],
+        start_date="2030-07-01",
+        end_date="2030-07-05",
+    )
+    updated = client.patch(
+        f"/api/v1/activities/{created['id']}",
+        json={
+            "service_company_id": secondary["id"],
+            "service_company_ids": [secondary["id"], primary["id"]],
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    body = updated.json()
+    assert body["service_company_id"] == secondary["id"]
+    assert body["service_company"]["id"] == secondary["id"]
+    assert {company["id"] for company in body["service_companies"]} == {
+        primary["id"],
+        secondary["id"],
+    }
+
+    # Secondary links count toward company activity totals and block deletion.
+    companies = client.get("/api/v1/companies").json()
+    primary_row = next(item for item in companies if item["id"] == primary["id"])
+    secondary_row = next(
+        item for item in companies if item["id"] == secondary["id"]
+    )
+    assert primary_row["activity_count"] >= 1
+    assert secondary_row["activity_count"] >= 1
+    blocked = client.delete(f"/api/v1/companies/{primary['id']}")
+    assert blocked.status_code == 409, blocked.text
+
+
+def test_manual_to_sourced_transition_replaces_manual_sync_status(
+    client, masters
+):
+    bootstrap = masters.bootstrap
+    ml = next(
+        item["id"] for item in bootstrap["service_types"] if item["code"] == "ML"
+    )
+    sourced = next(
+        item
+        for item in bootstrap["source_systems"]
+        if item["code"] != "MANUAL" and item["kind"] != "manual"
+    )
+    customer = masters.customer()
+    rig = masters.rig(customer_id=customer["id"])
+    created = _create(
+        client,
+        masters,
+        rig=rig,
+        customer_id=customer["id"],
+        service_type_ids=[ml],
+        start_date="2030-08-01",
+        end_date="2030-08-05",
+    )
+    assert created["sync_status"] == "MANUAL"
+    external_id = f"Stage4-src-{uuid.uuid4().hex[:8]}"
+    transitioned = client.patch(
+        f"/api/v1/activities/{created['id']}",
+        json={
+            "source_system_code": sourced["code"],
+            "external_source_id": external_id,
+            "last_synced_at": "2030-07-01T00:00:00+00:00",
+        },
+    )
+    assert transitioned.status_code == 200, transitioned.text
+    body = transitioned.json()
+    assert body["source_system"]["code"] == sourced["code"]
+    assert body["external_source_id"] == external_id
+    assert body["sync_status"] == "SYNCED"
+    assert body["sync_status"] != "MANUAL"
+
+    # Without a sync timestamp the transition still leaves MANUAL behind.
+    second = _create(
+        client,
+        masters,
+        rig=rig,
+        customer_id=customer["id"],
+        service_type_ids=[ml],
+        start_date="2030-08-10",
+        end_date="2030-08-12",
+    )
+    pending = client.patch(
+        f"/api/v1/activities/{second['id']}",
+        json={
+            "source_system_code": sourced["code"],
+            "external_source_id": f"Stage4-src-{uuid.uuid4().hex[:8]}",
+        },
+    )
+    assert pending.status_code == 200, pending.text
+    assert pending.json()["sync_status"] == "PENDING_REVIEW"
+
+
+def test_search_escapes_wildcards_and_covers_secondary_company_and_owner(
+    client, masters
+):
+    bootstrap = masters.bootstrap
+    ml = next(
+        item["id"] for item in bootstrap["service_types"] if item["code"] == "ML"
+    )
+    primary = masters.company(service_type_ids=[ml], name=f"Stage4-A-{uuid.uuid4().hex[:6]}")
+    secondary = masters.company(
+        service_type_ids=[ml], name=f"Stage4-B-{uuid.uuid4().hex[:6]}"
+    )
+    owner = bootstrap["rig_owners"][0]
+    customer = masters.customer()
+    rig = masters.rig(customer_id=customer["id"], rig_owner_id=owner["id"])
+    literal_title = f"Stage4 100%_literal-{uuid.uuid4().hex[:6]}"
+    created = _create(
+        client,
+        masters,
+        rig=rig,
+        customer_id=customer["id"],
+        company_id=primary["id"],
+        service_type_ids=[ml],
+        start_date="2030-09-01",
+        end_date="2030-09-05",
+        title=literal_title,
+    )
+    linked = client.patch(
+        f"/api/v1/activities/{created['id']}",
+        json={
+            "service_company_ids": [primary["id"], secondary["id"]],
+        },
+    )
+    assert linked.status_code == 200, linked.text
+
+    percent = client.get("/api/v1/activities", params={"q": "%"}).json()
+    assert [item["id"] for item in percent] == [created["id"]]
+    underscore = client.get("/api/v1/activities", params={"q": "_"}).json()
+    assert [item["id"] for item in underscore] == [created["id"]]
+    by_secondary = client.get(
+        "/api/v1/activities", params={"q": secondary["name"]}
+    ).json()
+    assert [item["id"] for item in by_secondary] == [created["id"]]
+    by_owner = client.get(
+        "/api/v1/activities", params={"q": owner["name"]}
+    ).json()
+    assert created["id"] in {item["id"] for item in by_owner}
+
+
 def test_seeded_inactive_rig_activity_remains_editable(
     client, sample_activities
 ):

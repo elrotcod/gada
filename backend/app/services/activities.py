@@ -19,6 +19,7 @@ from app.models import (
     Project,
     Region,
     Rig,
+    RigOwner,
     ServiceCompany,
     SourceSystem,
 )
@@ -138,18 +139,37 @@ def list_activities(
     if end:
         stmt = stmt.where(ActivityWindow.start_date <= end)
     if q and q.strip():
-        like = f"%{q.strip()}%"
+        needle = (
+            q.strip()
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        like = f"%{needle}%"
+
+        def matches(column):
+            return column.ilike(like, escape="\\")
+
         stmt = stmt.where(
             or_(
-                ActivityWindow.title.ilike(like),
-                ActivityWindow.notes.ilike(like),
-                ActivityWindow.gad_activity_id.ilike(like),
-                ActivityWindow.external_source_id.ilike(like),
-                ActivityWindow.rig.has(Rig.name.ilike(like)),
-                ActivityWindow.project.has(Project.name.ilike(like)),
-                ActivityWindow.customer.has(Customer.name.ilike(like)),
-                ActivityWindow.service_company.has(
-                    ServiceCompany.name.ilike(like)
+                matches(ActivityWindow.title),
+                matches(ActivityWindow.notes),
+                matches(ActivityWindow.gad_activity_id),
+                matches(ActivityWindow.external_source_id),
+                ActivityWindow.rig.has(
+                    or_(
+                        matches(Rig.name),
+                        matches(Rig.contractor),
+                        matches(Rig.rig_type),
+                        matches(Rig.location),
+                        Rig.rig_owner.has(matches(RigOwner.name)),
+                    )
+                ),
+                ActivityWindow.project.has(matches(Project.name)),
+                ActivityWindow.customer.has(matches(Customer.name)),
+                ActivityWindow.service_company.has(matches(ServiceCompany.name)),
+                ActivityWindow.service_companies.any(
+                    matches(ServiceCompany.name)
                 ),
             )
         )
@@ -588,6 +608,7 @@ def _apply_create(db: Session, payload: ActivityCreate) -> ActivityWindow:
     )
     activity.service_types = service_types
     activity.service_companies = companies
+    activity.service_company = company
     db.add(activity)
     try:
         db.commit()
@@ -701,6 +722,7 @@ def update_activity(
     if "source_system_code" in update_data and payload.source_system_code:
         source = _get_source_system(db, payload.source_system_code)
         activity.source_system_id = source.id
+        activity.source_system = source
 
     if "external_source_id" in update_data:
         activity.external_source_id = update_data["external_source_id"]
@@ -792,6 +814,7 @@ def update_activity(
     activity.customer_id = customer.id if customer else None
     activity.project_id = project.id if project else None
     activity.service_company_id = company.id
+    activity.service_company = company
     activity.region = region
     activity.country = country
     activity.customer = customer
@@ -848,6 +871,16 @@ def update_activity(
 
     if "is_manually_verified" in update_data:
         activity.is_manually_verified = bool(update_data["is_manually_verified"])
+
+    # Keep sync status coherent across manual/sourced transitions.
+    if source.kind == SourceKind.MANUAL:
+        activity.sync_status = SyncStatus.MANUAL
+    elif activity.sync_status == SyncStatus.MANUAL:
+        activity.sync_status = (
+            SyncStatus.SYNCED
+            if activity.last_synced_at is not None
+            else SyncStatus.PENDING_REVIEW
+        )
 
     db.commit()
     return get_activity(db, activity_id)

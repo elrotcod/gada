@@ -8,6 +8,7 @@ interface CompanyMultiSelectProps {
   selectedIds: number[];
   primaryId?: number | null;
   onChange: (ids: number[]) => void;
+  onPrimaryChange?: (id: number) => void;
   onCreate: () => void;
 }
 
@@ -22,6 +23,7 @@ export function CompanyMultiSelect({
   selectedIds,
   primaryId,
   onChange,
+  onPrimaryChange,
   onCreate,
 }: CompanyMultiSelectProps) {
   const [query, setQuery] = useState("");
@@ -84,6 +86,17 @@ export function CompanyMultiSelect({
                 {company.is_active === false ? " · Inactive" : ""}
               </em>
             </span>
+            {company.id !== primary && onPrimaryChange && (
+              <button
+                type="button"
+                className="company-chip-primary"
+                aria-label={`Make ${company.name} primary`}
+                title={`Make ${company.name} the primary company`}
+                onClick={() => onPrimaryChange(company.id)}
+              >
+                Make primary
+              </button>
+            )}
             <button
               type="button"
               className="company-chip-remove"

@@ -444,16 +444,21 @@ export function ActivityModal({
   );
   const rigs = useMemo(
     () =>
-      refs.rigs.filter(
-        (rig) =>
-          rig.country_id === form.countryId &&
-          (rig.is_active !== false ||
-            rig.id === form.rigId ||
-            rig.id === originalRigId) &&
-          (form.customerId == null ||
-            rig.customer_id === form.customerId ||
-            rig.customer_id == null),
-      ),
+      refs.rigs
+        .filter(
+          (rig) =>
+            rig.country_id === form.countryId &&
+            (rig.is_active !== false ||
+              rig.id === form.rigId ||
+              rig.id === originalRigId),
+        )
+        .sort((a, b) => {
+          const aMatches =
+            form.customerId != null && a.customer_id === form.customerId ? 0 : 1;
+          const bMatches =
+            form.customerId != null && b.customer_id === form.customerId ? 0 : 1;
+          return aMatches - bMatches || a.name.localeCompare(b.name);
+        }),
     [refs.rigs, form.customerId, form.countryId, form.rigId, originalRigId],
   );
   const projects = useMemo(
@@ -741,6 +746,15 @@ export function ActivityModal({
       rigId,
       projectId: project?.id ?? null,
     }));
+  }
+
+  function changePrimaryCompany(companyId: number | null): void {
+    if (companyId == null) return;
+    setForm((previous) =>
+      previous.companyIds.includes(companyId)
+        ? { ...previous, primaryCompanyId: companyId }
+        : previous,
+    );
   }
 
   function changeCompanies(companyIds: number[]): void {
@@ -1373,6 +1387,7 @@ export function ActivityModal({
               selectedIds={form.companyIds}
               primaryId={form.primaryCompanyId}
               onChange={(ids) => changeCompanies(ids)}
+              onPrimaryChange={changePrimaryCompany}
               onCreate={() => setQuickAdd("company")}
             />
             <span className="field-hint">

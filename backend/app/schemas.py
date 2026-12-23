@@ -208,6 +208,23 @@ class ActivityCreate(BaseModel):
         return self
 
 
+class ActivityReportRead(BaseModel):
+    report_type: str
+    generated_at: str
+    report_date: str
+    group_by: str
+    group_by_label: str
+    period_start: str
+    period_end: str
+    months: list[dict[str, Any]]
+    filter_summary: list[str]
+    totals: dict[str, Any]
+    company_legend: list[dict[str, Any]]
+    groups: list[dict[str, Any]]
+    activities: list[dict[str, Any]]
+    data_note: str
+
+
 class ActivityUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=240)
     region_id: int | None = None

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -146,7 +146,12 @@ def delete_company(db: Session, company_id: int) -> None:
     company = _get_company(db, company_id)
     activity_count = db.scalar(
         select(func.count(ActivityWindow.id)).where(
-            ActivityWindow.service_company_id == company.id
+            or_(
+                ActivityWindow.service_company_id == company.id,
+                ActivityWindow.service_companies.any(
+                    ServiceCompany.id == company.id
+                ),
+            )
         )
     )
     if activity_count:

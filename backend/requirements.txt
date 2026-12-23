@@ -4,3 +4,5 @@ SQLAlchemy==2.0.48
 psycopg[binary]==3.2.13
 alembic==1.16.5
 pydantic-settings==2.12.0
+reportlab==4.2.5
+openpyxl==3.1.5

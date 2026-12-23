@@ -235,3 +235,20 @@ export function BarsIcon(props: Props) {
     </Svg>
   );
 }
+
+export function ReportIcon(props: Props) {
+  return (
+    <Svg {...props}>
+      <path d="M6 3h8l4 4v14H6V3Z" />
+      <path d="M14 3v4h4M9 12h6M9 16h6" />
+    </Svg>
+  );
+}
+
+export function DownloadIcon(props: Props) {
+  return (
+    <Svg {...props}>
+      <path d="M12 4v11M7.5 11.5 12 16l4.5-4.5M5 20h14" />
+    </Svg>
+  );
+}

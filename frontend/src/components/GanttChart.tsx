@@ -11,7 +11,7 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
 } from "react";
-import type { Activity, Company, ViewMode } from "../types";
+import type { Activity, Company, GanttMode, ViewMode } from "../types";
 import {
   addDays,
   diffDays,
@@ -56,10 +56,56 @@ interface GanttChartProps {
   activities: Activity[];
   companies: Company[];
   view: ViewMode;
+  ganttMode: GanttMode;
   zoom: number;
   loading: boolean;
   onEdit: (activity: Activity) => void;
   onDatesChange: (activity: Activity, start: string, end: string) => void;
+}
+
+interface GanttGroup {
+  key: string;
+  label: string;
+  meta: string;
+  company: Company;
+  activities: Activity[];
+  isInactive: boolean;
+}
+
+const MODE_CORNER_LABELS: Record<GanttMode, string> = {
+  service_company: "Service company",
+  clients: "Client / operator",
+  rigs: "Drilling rig",
+  country: "Country",
+};
+
+const MODE_HINTS: Record<GanttMode, string> = {
+  service_company: "One bar per company activity · drag or resize to adjust dates",
+  clients:
+    "Grouped by client / operator · same activity records · drag or resize to adjust dates",
+  rigs:
+    "Grouped by rig · well is not recorded in the current data model · drag or resize to adjust dates",
+  country:
+    "Grouped by country · same activity records · drag or resize to adjust dates",
+};
+
+function byStartThenTitle(a: Activity, b: Activity): number {
+  return (
+    a.start_date.localeCompare(b.start_date) ||
+    a.title.localeCompare(b.title) ||
+    a.id - b.id
+  );
+}
+
+function rigMeta(activity: Activity): string {
+  const rig = activity.rig;
+  const details = [
+    rig.rig_owner?.name ? `Owner: ${rig.rig_owner.name}` : null,
+    rig.contractor ? `Contractor: ${rig.contractor}` : null,
+    rig.rig_type ? `Type: ${rig.rig_type}` : null,
+    rig.location ? `Location: ${rig.location}` : null,
+  ].filter((item): item is string => Boolean(item));
+  return `${details.length > 0 ? details.join(" · ") : "Rig metadata not recorded"} · Well: not recorded`;
 }
 
 function useLabelWidth(): number {
@@ -230,7 +276,11 @@ function GanttRow({
   };
 
   return (
-    <div className="gantt-row">
+    <div
+      className="gantt-row"
+      data-activity-id={activity.id}
+      data-gad-activity-id={activity.gad_activity_id}
+    >
       <div
         className="gantt-row-label"
         style={{
@@ -317,6 +367,7 @@ export function GanttChart({
   activities,
   companies,
   view,
+  ganttMode,
   zoom,
   loading,
   onEdit,
@@ -327,6 +378,8 @@ export function GanttChart({
   const previousView = useRef<ViewMode | null>(null);
   const previousCount = useRef(0);
   const previousPpd = useRef<number | null>(null);
+  const previousSignature = useRef("");
+  const activitySignature = activities.map((activity) => activity.id).join(",");
 
   const config = VIEW_CONFIG[view];
   const ppd = config.basePpd * zoom;
@@ -341,9 +394,132 @@ export function GanttChart({
   const totalDays = diffDays(rangeStart, rangeEnd);
   const timelineWidth = Math.max(totalDays * ppd, 320);
 
-  const groups = useMemo(() => {
-    const byCompany = new Map<number, Activity[]>();
+  const groups = useMemo<GanttGroup[]>(() => {
+    if (ganttMode === "service_company") {
+      const byCompany = new Map<number, Activity[]>();
+      const companyById = new Map<number, Company>();
+      for (const activity of activities) {
+        const linked =
+          activity.service_companies && activity.service_companies.length > 0
+            ? activity.service_companies
+            : [activity.service_company];
+        const seen = new Set<number>();
+        for (const company of linked) {
+          if (!company || seen.has(company.id)) continue;
+          seen.add(company.id);
+          companyById.set(company.id, company);
+          const list = byCompany.get(company.id) ?? [];
+          list.push(activity);
+          byCompany.set(company.id, list);
+        }
+      }
+      return companies
+        .filter((company) => byCompany.has(company.id))
+        .map((company) => ({
+          key: `company-${company.id}`,
+          label: company.name,
+          meta: "",
+          company,
+          activities: [...(byCompany.get(company.id) ?? [])].sort(
+            byStartThenTitle,
+          ),
+          isInactive: !company.is_active,
+        }))
+        .concat(
+          [...byCompany.entries()]
+            .filter(
+              ([companyId]) =>
+                !companies.some((company) => company.id === companyId),
+            )
+            .map(([companyId, list]) => {
+              const company =
+                companyById.get(companyId) ?? list[0].service_company;
+              return {
+                key: `company-${companyId}`,
+                label: company.name,
+                meta: "",
+                company,
+                activities: [...list].sort(byStartThenTitle),
+                isInactive: !company.is_active,
+              };
+            }),
+        );
+    }
+
+    const byKey = new Map<string, GanttGroup>();
+    const addToGroup = (
+      activity: Activity,
+      key: string,
+      label: string,
+      meta: string,
+      isInactive: boolean,
+    ) => {
+      const existing = byKey.get(key);
+      if (existing) {
+        existing.activities.push(activity);
+        return;
+      }
+      byKey.set(key, {
+        key,
+        label,
+        meta,
+        company: activity.service_company,
+        activities: [activity],
+        isInactive,
+      });
+    };
+
+    for (const activity of activities) {
+      if (ganttMode === "clients") {
+        const customer = activity.customer;
+        addToGroup(
+          activity,
+          customer ? `customer-${customer.id}` : "customer-unassigned",
+          customer ? customer.name : "Unassigned customer",
+          customer
+            ? [customer.code, activity.country.name]
+                .filter(Boolean)
+                .join(" · ")
+            : "No customer recorded on this activity",
+          customer ? customer.is_active === false : false,
+        );
+      } else if (ganttMode === "rigs") {
+        addToGroup(
+          activity,
+          `rig-${activity.rig.id}`,
+          activity.rig.name,
+          rigMeta(activity),
+          activity.rig.is_active === false,
+        );
+      } else {
+        addToGroup(
+          activity,
+          `country-${activity.country.id}`,
+          activity.country.name,
+          `Region: ${activity.region.name}`,
+          false,
+        );
+      }
+    }
+
+    const list = [...byKey.values()];
+    for (const group of list) group.activities.sort(byStartThenTitle);
+    return list.sort((a, b) => {
+      const aUnassigned = a.key === "customer-unassigned" ? 1 : 0;
+      const bUnassigned = b.key === "customer-unassigned" ? 1 : 0;
+      return aUnassigned - bUnassigned || a.label.localeCompare(b.label);
+    });
+  }, [activities, companies, ganttMode]);
+
+  const legendEntries = useMemo(() => {
+    if (ganttMode === "service_company") {
+      return groups.map((group) => ({
+        company: group.company,
+        count: group.activities.length,
+      }));
+    }
     const companyById = new Map<number, Company>();
+    const activityIdsByCompany = new Map<number, Set<number>>();
     for (const activity of activities) {
       const linked =
         activity.service_companies && activity.service_companies.length > 0
@@ -352,37 +528,18 @@ export function GanttChart({
       for (const company of linked) {
         if (!company) continue;
         companyById.set(company.id, company);
-        const list = byCompany.get(company.id) ?? [];
-        list.push(activity);
-        byCompany.set(company.id, list);
+        const ids = activityIdsByCompany.get(company.id) ?? new Set<number>();
+        ids.add(activity.id);
+        activityIdsByCompany.set(company.id, ids);
       }
     }
     return companies
-      .filter((company) => byCompany.has(company.id))
+      .filter((company) => activityIdsByCompany.has(company.id))
       .map((company) => ({
         company,
-        activities: [...(byCompany.get(company.id) ?? [])].sort(
-          (a, b) =>
-            a.start_date.localeCompare(b.start_date) ||
-            a.title.localeCompare(b.title),
-        ),
-      }))
-      .concat(
-        [...byCompany.entries()]
-          .filter(
-            ([companyId]) =>
-              !companies.some((company) => company.id === companyId),
-          )
-          .map(([companyId, list]) => ({
-            company: companyById.get(companyId) ?? list[0].service_company,
-            activities: [...list].sort(
-              (a, b) =>
-                a.start_date.localeCompare(b.start_date) ||
-                a.title.localeCompare(b.title),
-            ),
-          })),
-      );
-  }, [activities, companies]);
+        count: activityIdsByCompany.get(company.id)?.size ?? 0,
+      }));
+  }, [activities, companies, ganttMode, groups]);
 
   const today = todayUTC();
   const todayOffset = diffDays(rangeStart, today);
@@ -392,27 +549,55 @@ export function GanttChart({
     const element = scrollRef.current;
     if (!element) return;
     const hasData = activities.length > 0;
+    const previous = previousSignature.current;
+    const idsChanged = previous !== activitySignature;
+    previousSignature.current = activitySignature;
     const shouldScroll =
       previousView.current !== view ||
       (previousCount.current === 0 && hasData);
     previousView.current = view;
     previousCount.current = activities.length;
-    if (!shouldScroll) return;
-    if (!hasData) {
-      element.scrollLeft = 0;
+    if (shouldScroll) {
+      if (!hasData) {
+        element.scrollLeft = 0;
+        return;
+      }
+      const anchor =
+        today.getTime() >= rangeStart.getTime() &&
+        today.getTime() <= rangeEnd.getTime()
+          ? today
+          : parseISODate(activities[0].start_date);
+      const target = Math.max(
+        0,
+        diffDays(rangeStart, addDays(anchor, -5)) * ppd - 8,
+      );
+      element.scrollLeft = target;
       return;
     }
-    const anchor =
-      today.getTime() >= rangeStart.getTime() &&
-      today.getTime() <= rangeEnd.getTime()
-        ? today
-        : parseISODate(activities[0].start_date);
-    const target = Math.max(
-      0,
-      diffDays(rangeStart, addDays(anchor, -5)) * ppd - 8,
-    );
-    element.scrollLeft = target;
-  }, [activities, view, rangeStart, rangeEnd, ppd, today]);
+    // A filter or search change should never leave the visible bars hidden
+    // underneath the sticky row-label column.
+    if (previous !== "" && idsChanged && hasData) {
+      const earliest = activities.reduce((current, activity) =>
+        activity.start_date < current.start_date ? activity : current,
+      );
+      const left = diffDays(rangeStart, parseISODate(earliest.start_date)) * ppd;
+      const stickyRight = element.scrollLeft + labelWidth;
+      const viewRight = element.scrollLeft + element.clientWidth;
+      if (left < stickyRight + 8 || left > viewRight - 80) {
+        element.scrollLeft = Math.max(0, left - labelWidth - 24);
+      }
+    }
+  }, [
+    activities,
+    activitySignature,
+    view,
+    ganttMode,
+    rangeStart,
+    rangeEnd,
+    ppd,
+    today,
+    labelWidth,
+  ]);
 
   useLayoutEffect(() => {
     const element = scrollRef.current;
@@ -434,32 +619,35 @@ export function GanttChart({
   const primaryCells = positionSegments(primary, ppd);
 
   return (
-    <section className="gantt-card" aria-label="Activity timeline">
+    <section
+      className="gantt-card"
+      aria-label="Activity timeline"
+      data-gantt-mode={ganttMode}
+      data-activity-count={activities.length}
+    >
       <div className="gantt-card-head">
         <div className="gantt-card-title">
           <span className="eyebrow">Operational timeline</span>
           <strong>
             {activities.length} activity window{activities.length === 1 ? "" : "s"}
           </strong>
-          <span className="gantt-card-hint">
-            One bar per company activity · drag or resize to adjust dates
-          </span>
+          <span className="gantt-card-hint">{MODE_HINTS[ganttMode]}</span>
         </div>
         <div className="gantt-legend" aria-label="Company legend">
-          {groups.map((group) => (
-            <span className="legend-item" key={group.company.id}>
+          {legendEntries.map((entry) => (
+            <span className="legend-item" key={entry.company.id}>
               <span
                 className="legend-swatch"
                 style={{
-                  background: group.company.color,
-                  boxShadow: `inset 0 0 0 2px ${group.company.accent_color}`,
+                  background: entry.company.color,
+                  boxShadow: `inset 0 0 0 2px ${entry.company.accent_color}`,
                 }}
               />
-              <span>{group.company.name}</span>
-              <b>{group.activities.length}</b>
+              <span>{entry.company.name}</span>
+              <b>{entry.count}</b>
             </span>
           ))}
-          {groups.length === 0 && (
+          {legendEntries.length === 0 && (
             <span className="legend-empty">No companies in this view</span>
           )}
         </div>
@@ -469,7 +657,9 @@ export function GanttChart({
         <div className="gantt-inner" style={innerStyle}>
           <div className="gantt-head" style={{ height: HEADER_HEIGHT }}>
             <div className="gantt-corner" style={{ width: labelWidth }}>
-              <span className="gantt-corner-eyebrow">Service company</span>
+              <span className="gantt-corner-eyebrow">
+                {MODE_CORNER_LABELS[ganttMode]}
+              </span>
               <span className="gantt-corner-title">Activity window</span>
             </div>
             <div
@@ -559,7 +749,7 @@ export function GanttChart({
               </div>
             ) : (
               groups.map((group) => (
-                <Fragment key={group.company.id}>
+                <Fragment key={group.key}>
                   <div className="gantt-group-row">
                     <div
                       className="gantt-group-label"
@@ -575,12 +765,19 @@ export function GanttChart({
                           boxShadow: `0 0 0 3px ${withAlpha(group.company.accent_color, 0.4)}`,
                         }}
                       />
-                      <strong>{group.company.name}</strong>
+                      <div className="group-copy">
+                        <strong title={group.label}>{group.label}</strong>
+                        {group.meta && (
+                          <span className="group-meta" title={group.meta}>
+                            {group.meta}
+                          </span>
+                        )}
+                      </div>
                       <span className="group-count">
                         {group.activities.length} bar
                         {group.activities.length === 1 ? "" : "s"}
                       </span>
-                      {!group.company.is_active && (
+                      {group.isInactive && (
                         <span className="inactive-chip">inactive</span>
                       )}
                     </div>
@@ -594,9 +791,13 @@ export function GanttChart({
                   </div>
                   {group.activities.map((activity) => (
                     <GanttRow
-                      key={activity.id}
+                      key={`${group.key}-${activity.id}`}
                       activity={activity}
-                      company={group.company}
+                      company={
+                        ganttMode === "service_company"
+                          ? group.company
+                          : activity.service_company
+                      }
                       labelWidth={labelWidth}
                       timelineWidth={timelineWidth}
                       ppd={ppd}

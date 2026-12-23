@@ -142,6 +142,32 @@
   white-space: nowrap;
 }
 
+.gantt-mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.gantt-mode-label {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.gantt-mode-switch {
+  flex-wrap: wrap;
+}
+
+.gantt-mode-row + .filter-row {
+  padding-top: 2px;
+  border-top: 0;
+}
+
 .filter-row {
   display: flex;
   flex-wrap: wrap;

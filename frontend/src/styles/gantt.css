@@ -259,7 +259,7 @@
   position: relative;
   z-index: 1;
   display: flex;
-  height: 42px;
+  height: 52px;
 }
 
 .gantt-group-label {
@@ -270,10 +270,38 @@
   flex: 0 0 auto;
   align-items: center;
   gap: 7px;
-  height: 42px;
+  height: 52px;
   padding: 0 12px;
   border-right: 1px solid var(--line-strong);
   border-bottom: 1px solid var(--line);
+}
+
+.group-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.group-copy strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 780;
+  letter-spacing: -0.005em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-meta {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .gantt-group-label strong {
@@ -317,7 +345,7 @@
 }
 
 .gantt-group-band {
-  height: 42px;
+  height: 52px;
   border-bottom: 1px solid var(--line);
 }
 

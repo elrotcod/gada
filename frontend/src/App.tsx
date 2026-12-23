@@ -3,6 +3,7 @@ import type {
   Activity,
   ActivityFilters,
   Bootstrap,
+  GanttMode,
   Selection,
   ViewMode,
 } from "./types";
@@ -11,6 +12,7 @@ import { VIEW_CONFIG } from "./ganttUtils";
 import { ActivityModal } from "./components/ActivityModal";
 import { CompanyManager } from "./components/CompanyManager";
 import { MasterDataManager } from "./components/MasterDataManager";
+import { ReportModal } from "./components/ReportModal";
 import { GanttChart } from "./components/GanttChart";
 import { Header } from "./components/Header";
 import { Sidebar } from "./components/Sidebar";
@@ -147,6 +149,7 @@ function App() {
   const [filters, setFilters] = useState<ActivityFilters>(INITIAL_FILTERS);
   const [searchInput, setSearchInput] = useState("");
   const [view, setView] = useState<ViewMode>("month");
+  const [ganttMode, setGanttMode] = useState<GanttMode>("service_company");
   const [zoom, setZoom] = useState(1);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -156,6 +159,7 @@ function App() {
   }>({ open: false, activity: null });
   const [companyManagerOpen, setCompanyManagerOpen] = useState(false);
   const [masterDataOpen, setMasterDataOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
 
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [refreshToken, setRefreshToken] = useState(0);
@@ -281,6 +285,14 @@ function App() {
     setActivityEditor({ open: true, activity: null });
   }, []);
 
+  const openReport = useCallback(() => {
+    const q = searchInput.trim();
+    setFilters((previous) =>
+      previous.q === q ? previous : { ...previous, q },
+    );
+    setReportOpen(true);
+  }, [searchInput]);
+
   const openEditActivity = useCallback((activity: Activity) => {
     setActivityEditor({ open: true, activity });
   }, []);
@@ -374,6 +386,7 @@ function App() {
         onNewActivity={openNewActivity}
         onManageCompanies={() => setCompanyManagerOpen(true)}
         onManageMasterData={() => setMasterDataOpen(true)}
+        onOpenReport={openReport}
         onToggleSidebar={() => setSidebarOpen(true)}
       />
 
@@ -396,9 +409,11 @@ function App() {
             loading={activitiesLoading}
             view={view}
             zoom={zoom}
+            ganttMode={ganttMode}
             onSearchChange={setSearchInput}
             onFiltersChange={setFilters}
             onViewChange={handleViewChange}
+            onGanttModeChange={setGanttMode}
             onZoomIn={handleZoomIn}
             onZoomOut={handleZoomOut}
             onZoomReset={handleZoomReset}
@@ -428,6 +443,7 @@ function App() {
             activities={activities}
             companies={bootstrap.companies}
             view={view}
+            ganttMode={ganttMode}
             zoom={zoom}
             loading={activitiesLoading}
             onEdit={openEditActivity}
@@ -474,6 +490,16 @@ function App() {
         onChanged={refreshAfterMutation}
         onToast={pushToast}
       />
+
+      {reportOpen && (
+        <ReportModal
+          selection={selection}
+          filters={filters}
+          ganttMode={ganttMode}
+          onClose={() => setReportOpen(false)}
+          onToast={pushToast}
+        />
+      )}
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>

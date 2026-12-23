@@ -44,6 +44,11 @@ export const test = base.extend({
 export { expect };
 
 export interface BootstrapData {
+  regions: {
+    id: number;
+    code: string;
+    name: string;
+  }[];
   countries: {
     id: number;
     code: string;
@@ -56,6 +61,7 @@ export interface BootstrapData {
     name: string;
     country_id: number;
     verification_status: string;
+    is_active?: boolean;
   }[];
   rigs: {
     id: number;
@@ -64,6 +70,7 @@ export interface BootstrapData {
     country_id: number;
     customer_id: number | null;
     verification_status: string;
+    is_active?: boolean;
   }[];
   rig_owners: {
     id: number;
@@ -96,8 +103,12 @@ export interface ActivityRecord {
   notes: string | null;
   start_date: string;
   end_date: string;
+  customer_id: number | null;
+  rig_id: number;
+  project_id: number | null;
   service_company_id: number;
-  service_company: { code: string; name: string };
+  service_company: { id: number; code: string; name: string };
+  service_companies: { id: number; code: string; name: string }[];
   rig: { name: string };
   project: { name: string } | null;
   customer: { name: string } | null;

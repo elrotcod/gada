@@ -19,6 +19,7 @@ from app.models import (
     ServiceCompany,
     SourceSystem,
 )
+from app.models.activities import activity_service_companies
 from app.models.companies import ServiceType
 from app.schemas import (
     BootstrapResponse,
@@ -72,9 +73,20 @@ def _company_read(company: ServiceCompany, count: int = 0) -> ServiceCompanyRead
 
 
 def company_activity_counts(db: Session) -> dict[int, int]:
+    # An activity belongs to its primary company and every secondary company
+    # without double-counting an activity that lists the same company twice.
+    primary_rows = select(
+        ActivityWindow.service_company_id.label("company_id"),
+        ActivityWindow.id.label("activity_id"),
+    )
+    secondary_rows = select(
+        activity_service_companies.c.company_id.label("company_id"),
+        activity_service_companies.c.activity_id.label("activity_id"),
+    )
+    pairs = primary_rows.union_all(secondary_rows).subquery()
     rows = db.execute(
-        select(ActivityWindow.service_company_id, func.count(ActivityWindow.id))
-        .group_by(ActivityWindow.service_company_id)
+        select(pairs.c.company_id, func.count(func.distinct(pairs.c.activity_id)))
+        .group_by(pairs.c.company_id)
     ).all()
     return {company_id: count for company_id, count in rows}
 

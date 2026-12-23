@@ -347,8 +347,23 @@ test.describe("Stage 4 Slice 1 consistency", () => {
     const endHandle = bar.locator(".gantt-bar-handle.handle-end");
     const box = await endHandle.boundingBox();
     expect(box).not.toBeNull();
+    const labelBox = await row.locator(".gantt-row-label").boundingBox();
+    expect(labelBox).not.toBeNull();
+    // The sticky label must not cover the handle being dragged.
+    expect(box!.x).toBeGreaterThan(labelBox!.x + labelBox!.width);
     const x = box!.x + box!.width / 2;
     const y = box!.y + box!.height / 2;
+    expect(
+      await page.evaluate(
+        ([pointX, pointY]) =>
+          Boolean(
+            document
+              .elementFromPoint(pointX, pointY)
+              ?.closest(".gantt-bar-handle.handle-end"),
+          ),
+        [x, y] as const,
+      ),
+    ).toBe(true);
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 30, y, { steps: 6 });
