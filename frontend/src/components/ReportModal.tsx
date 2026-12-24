@@ -433,6 +433,11 @@ export function ReportModal({
                               }`
                             : ""}
                         </span>
+                        {row.source_status && (
+                          <span>
+                            <b>Source status:</b> {row.source_status}
+                          </span>
+                        )}
                         <span>
                           <b>Master verification:</b> Customer{" "}
                           {row.customer_verification ?? "n/a"} | Rig{" "}

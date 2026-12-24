@@ -20,7 +20,6 @@ from app.enums import (
     VerificationStatus,
 )
 from app.models import (
-    ActivityFieldOverride,
     ActivityWindow,
     Country,
     Customer,
@@ -178,7 +177,7 @@ ACTIVITIES = [
         ["ML", "MWD"],
         date(2026, 11, 16),
         date(2026, 12, 20),
-        ActivityStatus.CONFIRMED,
+        ActivityStatus.PLANNED,
         "Mud logging + MWD — Patchawarra appraisal",
         "Two mud loggers on site. MWD shock/vibration monitoring through the 8½\" section.",
     ),
@@ -190,7 +189,7 @@ ACTIVITIES = [
         ["LWD", "DD"],
         date(2026, 12, 1),
         date(2027, 1, 31),
-        ActivityStatus.CONFIRMED,
+        ActivityStatus.PLANNED,
         "LWD + directional drilling — horizontal well",
         "Rotary steerable BHA planned. LWD triple-combo for geosteering.",
     ),
@@ -214,7 +213,7 @@ ACTIVITIES = [
         ["MWD", "LWD"],
         date(2026, 12, 5),
         date(2027, 2, 10),
-        ActivityStatus.CONFIRMED,
+        ActivityStatus.PLANNED,
         "MWD + LWD — North West Shelf campaign",
         "Deepwater BHA. Real-time data link to Perth operations centre.",
     ),
@@ -381,6 +380,16 @@ def seed_if_empty(db: Session) -> bool:
             description="Reserved for future spreadsheet ingestion",
             is_enabled=False,
         ),
+        "SAMPLE": SourceSystem(
+            code="SAMPLE",
+            name="Illustrative sample data",
+            kind=SourceKind.MANUAL,
+            description=(
+                "Seeded demonstration records — illustrative only, not "
+                "verified operational intelligence."
+            ),
+            is_enabled=True,
+        ),
     }
     db.add_all(sources.values())
 
@@ -485,7 +494,7 @@ def seed_if_empty(db: Session) -> bool:
             end_date=end,
             status=status,
             notes=notes,
-            source_system_id=sources["MANUAL"].id,
+            source_system_id=sources["SAMPLE"].id,
             sync_status=SyncStatus.MANUAL,
             is_manually_verified=False,
             service_types=[service_types[code] for code in type_codes],
@@ -493,11 +502,13 @@ def seed_if_empty(db: Session) -> bool:
         )
         db.add(activity)
 
-    # Two illustrative ADI-sourced windows demonstrate the hybrid model.
+    # Two illustrative ADI-labelled windows demonstrate the hybrid model.
+    # They are unverified sample records: no ADI connection exists and no
+    # field is marked locally verified until a GADA user explicitly edits it.
     adi = sources["ADI"]
     adi_one = ActivityWindow(
         gad_activity_id="GAD-ADI0000001",
-        title="Mud logging — Moomba infill (ADI observed)",
+        title="Mud logging — Moomba infill (illustrative ADI sample)",
         region_id=regions["OC"].id,
         country_id=countries["AU"].id,
         customer_id=customers["SAN"].id,
@@ -506,34 +517,36 @@ def seed_if_empty(db: Session) -> bool:
         service_company_id=companies["OFI"].id,
         start_date=date(2026, 11, 1),
         end_date=date(2026, 12, 15),
-        status=ActivityStatus.CONFIRMED,
+        status=ActivityStatus.PROPOSED,
         notes=(
-            "Verified against Santos daily reports. Coverage extended to "
-            "24 December pending final program."
+            "Illustrative ADI sample — unverified, not confirmed. "
+            "Demonstration record only; not sourced from Santos or ADI."
         ),
         source_system_id=adi.id,
         external_source_id="ADI-DEMO-1001",
-        source_status="Confirmed",
-        source_confidence=0.86,
-        source_url="https://adi.example.com/activities/ADI-DEMO-1001",
-        source_version="2026.11.28-1",
+        source_status="Illustrative sample — unverified",
+        source_confidence=None,
+        source_url=None,
+        source_version="sample-2026.11.28-1",
         source_payload={
             "title": "Mud logging — Moomba infill",
             "start_date": "2026-11-01",
             "end_date": "2026-12-15",
-            "status": "Confirmed",
+            "status": "Illustrative sample — unverified",
             "service_types": ["ML"],
+            "illustrative": True,
+            "notes": "Illustrative ADI source note — unverified sample.",
         },
         source_observed_at=now,
         last_synced_at=now,
-        sync_status=SyncStatus.OVERRIDDEN,
-        is_manually_verified=True,
+        sync_status=SyncStatus.SYNCED,
+        is_manually_verified=False,
         service_types=[service_types["ML"]],
         service_companies=[companies["OFI"]],
     )
     adi_two = ActivityWindow(
         gad_activity_id="GAD-ADI0000002",
-        title="MWD — Moomba infill (ADI observed)",
+        title="MWD — Moomba infill (illustrative ADI sample)",
         region_id=regions["OC"].id,
         country_id=countries["AU"].id,
         customer_id=customers["SAN"].id,
@@ -542,20 +555,25 @@ def seed_if_empty(db: Session) -> bool:
         service_company_id=companies["BAKER-HUGHES"].id,
         start_date=date(2026, 12, 10),
         end_date=date(2027, 1, 15),
-        status=ActivityStatus.PLANNED,
-        notes="Awaiting confirmation of BHA make-up date.",
+        status=ActivityStatus.PROPOSED,
+        notes=(
+            "Illustrative ADI sample — unverified, not confirmed. "
+            "Demonstration record only; not sourced from Santos or ADI."
+        ),
         source_system_id=adi.id,
         external_source_id="ADI-DEMO-1002",
-        source_status="Planned",
-        source_confidence=0.72,
-        source_url="https://adi.example.com/activities/ADI-DEMO-1002",
-        source_version="2026.12.02-2",
+        source_status="Illustrative sample — unverified",
+        source_confidence=None,
+        source_url=None,
+        source_version="sample-2026.12.02-2",
         source_payload={
             "title": "MWD — Moomba infill",
             "start_date": "2026-12-10",
             "end_date": "2027-01-15",
-            "status": "Planned",
+            "status": "Illustrative sample — unverified",
             "service_types": ["MWD"],
+            "illustrative": True,
+            "notes": "Illustrative ADI source note — unverified sample.",
         },
         source_observed_at=now,
         last_synced_at=now,
@@ -566,21 +584,6 @@ def seed_if_empty(db: Session) -> bool:
     )
     db.add_all([adi_one, adi_two])
     db.flush()
-
-    db.add(
-        ActivityFieldOverride(
-            activity_id=adi_one.id,
-            field_name="notes",
-            source_value="ADI reported ML coverage",
-            override_value=(
-                "Verified against Santos daily reports. Coverage extended to "
-                "24 December pending final program."
-            ),
-            overridden_by="local-user",
-            overridden_at=now,
-            note="Sample of a field-level local override.",
-        )
-    )
 
     db.commit()
     seed_master_data(db)

@@ -380,7 +380,11 @@ export function ActivityModal({
     setForm(nextForm);
     setInitialForm(nextForm);
 
-    if (activity && activity.source_system.code !== "MANUAL") {
+    if (
+      activity &&
+      activity.source_system.code !== "MANUAL" &&
+      activity.source_system.code !== "SAMPLE"
+    ) {
       let alive = true;
       setLoadingOverrides(true);
       api
@@ -616,7 +620,8 @@ export function ActivityModal({
     bootstrap.sync_statuses.find(
       (status) => status.value === activity?.sync_status,
     )?.label ?? activity?.sync_status;
-  const isSourced = form.sourceCode !== "MANUAL";
+  const isSourced =
+    form.sourceCode !== "MANUAL" && form.sourceCode !== "SAMPLE";
   const dateSummary =
     form.startDate &&
     form.endDate &&
@@ -1532,12 +1537,18 @@ export function ActivityModal({
                 value={form.sourceCode}
                 onChange={(event) => setField("sourceCode", event.target.value)}
               >
-                {bootstrap.source_systems.map((source) => (
-                  <option key={source.id} value={source.code}>
-                    {source.name}
-                    {source.is_enabled ? "" : " (prepared)"}
-                  </option>
-                ))}
+                {bootstrap.source_systems
+                  .filter(
+                    (source) =>
+                      source.code !== "SAMPLE" ||
+                      activity?.source_system.code === "SAMPLE",
+                  )
+                  .map((source) => (
+                    <option key={source.id} value={source.code}>
+                      {source.name}
+                      {source.is_enabled ? "" : " (prepared)"}
+                    </option>
+                  ))}
               </select>
             </label>
             {isSourced && (

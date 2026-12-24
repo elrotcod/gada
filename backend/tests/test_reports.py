@@ -31,7 +31,10 @@ def test_report_dataset_uses_same_unique_records_across_four_groupings(client):
         assert group_activity_ids == unique_ids
         assert dataset["period_start"] <= dataset["period_end"]
         assert dataset["months"]
-        assert "not confirmed" in dataset["data_note"].lower()
+        note_lower = dataset["data_note"].lower()
+        assert "not confirmed" in note_lower
+        assert "illustrative sample" in note_lower
+        assert "unverified" in note_lower
 
         grouped_rows = [row for group in dataset["groups"] for row in group["activities"]]
         for row in grouped_rows:
@@ -253,3 +256,70 @@ def test_report_export_xlsx_contains_structured_real_record_workbook(client):
     ]
     assert month_headers[0] == "Jan 2027"
     assert month_headers[-1] == "Dec 2027"
+
+
+def test_report_dataset_and_exports_label_illustrative_unverified_records(client):
+    dataset = client.get(
+        "/api/v1/reports/activities",
+        params={"group_by": "rigs"},
+    ).json()
+    adi_rows = [
+        row for row in dataset["activities"] if row["source_system_code"] == "ADI"
+    ]
+    sample_rows = [
+        row
+        for row in dataset["activities"]
+        if row["source_system_code"] == "SAMPLE"
+    ]
+    assert len(adi_rows) == 2
+    assert len(sample_rows) == 14
+    assert all(row["source_system"] == "Illustrative sample data" for row in sample_rows)
+    for row in adi_rows:
+        assert row["status"] == "PROPOSED"
+        assert "unverified" in (row["source_status"] or "").lower()
+        assert row["source_url"] is None
+    assert all(row["status"] != "CONFIRMED" for row in dataset["activities"])
+
+    pdf = client.get(
+        "/api/v1/reports/activities/export",
+        params={"format": "pdf", "group_by": "rigs"},
+    )
+    assert pdf.status_code == 200, pdf.text
+    pdf_text = pdf.content.decode("latin-1", errors="ignore")
+    assert "Illustrative sample data" in pdf_text
+    assert "Not manually verified" in pdf_text or "Locally verified" in pdf_text
+    assert "Verified against Santos" not in pdf_text
+
+    xlsx = client.get(
+        "/api/v1/reports/activities/export",
+        params={"format": "xlsx", "group_by": "rigs"},
+    )
+    assert xlsx.status_code == 200, xlsx.text
+    workbook = load_workbook(io.BytesIO(xlsx.content), data_only=True)
+    values = [
+        cell.value
+        for sheet in workbook.worksheets
+        for row in sheet.iter_rows()
+        for cell in row
+        if cell.value is not None
+    ]
+    assert "Illustrative sample data" in values
+    assert "Illustrative sample — unverified" in values
+
+    activities_sheet = workbook["Activities"]
+    headers = [cell.value for cell in activities_sheet[1]]
+    source_column = headers.index("Source system")
+    status_column = headers.index("Status")
+    verified_column = headers.index("Locally verified")
+    exported_rows = list(activities_sheet.iter_rows(min_row=2))
+    assert all(row[status_column].value != "Confirmed" for row in exported_rows)
+    sample_export_rows = [
+        row for row in exported_rows if row[source_column].value == "Illustrative sample data"
+    ]
+    assert len(sample_export_rows) == 14
+    assert all(row[verified_column].value == "No" for row in sample_export_rows)
+    assert not any(
+        isinstance(value, str)
+        and "verified against santos" in value.lower()
+        for value in values
+    )

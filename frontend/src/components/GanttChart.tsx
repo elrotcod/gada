@@ -177,72 +177,14 @@ function GanttRow({
   );
   const previewRef = useRef<{ start: Date; end: Date } | null>(null);
   const movedRef = useRef(false);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
 
-  useEffect(() => {
-    if (!drag) return;
-
-    const handleMove = (event: PointerEvent) => {
-      const delta = Math.round((event.clientX - drag.originX) / ppd);
-      if (delta !== 0) movedRef.current = true;
-
-      let nextStart = drag.initialStart;
-      let nextEnd = drag.initialEnd;
-      if (drag.mode === "move") {
-        nextStart = addDays(drag.initialStart, delta);
-        nextEnd = addDays(drag.initialEnd, delta);
-      } else if (drag.mode === "start") {
-        nextStart = addDays(drag.initialStart, delta);
-        if (nextStart.getTime() > nextEnd.getTime()) nextStart = nextEnd;
-      } else {
-        nextEnd = addDays(drag.initialEnd, delta);
-        if (nextEnd.getTime() < nextStart.getTime()) nextEnd = nextStart;
-      }
-      const next = { start: nextStart, end: nextEnd };
-      previewRef.current = next;
-      setPreview(next);
-    };
-
-    const handleUp = () => {
-      const next = previewRef.current;
-      if (next && movedRef.current) {
-        const start = toISODate(next.start);
-        const end = toISODate(next.end);
-        if (start !== activity.start_date || end !== activity.end_date) {
-          void onDatesChange(activity, start, end);
-        }
-      } else if (!movedRef.current && drag.mode === "move") {
-        onEdit(activity);
-      }
-      setDrag(null);
-      setPreview(null);
-      previewRef.current = null;
-    };
-
-    window.addEventListener("pointermove", handleMove);
-    window.addEventListener("pointerup", handleUp);
-    document.body.classList.add("is-dragging");
-    return () => {
-      window.removeEventListener("pointermove", handleMove);
-      window.removeEventListener("pointerup", handleUp);
-      document.body.classList.remove("is-dragging");
-    };
-  }, [drag, ppd, activity, onEdit, onDatesChange]);
-
-  const beginDrag = (
-    event: ReactPointerEvent<HTMLElement>,
-    mode: DragState["mode"],
-  ) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const initialStart = parseISODate(activity.start_date);
-    const initialEnd = parseISODate(activity.end_date);
-    const next = { start: initialStart, end: initialEnd };
-    previewRef.current = next;
-    movedRef.current = false;
-    setPreview(next);
-    setDrag({ mode, originX: event.clientX, initialStart, initialEnd });
-  };
+  useEffect(
+    () => () => {
+      dragCleanupRef.current?.();
+    },
+    [],
+  );
 
   const shownStart = preview?.start ?? parseISODate(activity.start_date);
   const shownEnd = preview?.end ?? parseISODate(activity.end_date);
@@ -273,6 +215,93 @@ function GanttRow({
       event.preventDefault();
       onEdit(activity);
     }
+  };
+
+  const beginDrag = (
+    event: ReactPointerEvent<HTMLElement>,
+    mode: DragState["mode"],
+  ) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragCleanupRef.current?.();
+
+    const initialStart = parseISODate(activity.start_date);
+    const initialEnd = parseISODate(activity.end_date);
+    const originX = event.clientX;
+    const next = { start: initialStart, end: initialEnd };
+    previewRef.current = next;
+    movedRef.current = false;
+    setPreview(next);
+    setDrag({ mode, originX, initialStart, initialEnd });
+
+    // Register drag listeners synchronously in the pointer-down handler so a
+    // fast move/up sequence can never land before React attaches an effect.
+    const handleMove = (moveEvent: PointerEvent) => {
+      const delta = Math.round((moveEvent.clientX - originX) / ppd);
+      if (delta !== 0) movedRef.current = true;
+
+      let nextStart = initialStart;
+      let nextEnd = initialEnd;
+      if (mode === "move") {
+        nextStart = addDays(initialStart, delta);
+        nextEnd = addDays(initialEnd, delta);
+      } else if (mode === "start") {
+        nextStart = addDays(initialStart, delta);
+        if (nextStart.getTime() > nextEnd.getTime()) nextStart = nextEnd;
+      } else {
+        nextEnd = addDays(initialEnd, delta);
+        if (nextEnd.getTime() < nextStart.getTime()) nextEnd = nextStart;
+      }
+      const updated = { start: nextStart, end: nextEnd };
+      previewRef.current = updated;
+      setPreview(updated);
+    };
+
+    function cleanup() {
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener("pointercancel", handleCancel);
+      document.body.classList.remove("is-dragging");
+      dragCleanupRef.current = null;
+    }
+
+    function finish(applyChanges: boolean) {
+      cleanup();
+      const latest = previewRef.current;
+      if (
+        applyChanges &&
+        latest &&
+        movedRef.current &&
+        (toISODate(latest.start) !== activity.start_date ||
+          toISODate(latest.end) !== activity.end_date)
+      ) {
+        void onDatesChange(
+          activity,
+          toISODate(latest.start),
+          toISODate(latest.end),
+        );
+      } else if (applyChanges && !movedRef.current && mode === "move") {
+        onEdit(activity);
+      }
+      setDrag(null);
+      setPreview(null);
+      previewRef.current = null;
+    }
+
+    function handleUp() {
+      finish(true);
+    }
+
+    function handleCancel() {
+      finish(false);
+    }
+
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleCancel);
+    document.body.classList.add("is-dragging");
+    dragCleanupRef.current = cleanup;
   };
 
   return (

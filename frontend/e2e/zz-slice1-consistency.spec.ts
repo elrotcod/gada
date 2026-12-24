@@ -322,11 +322,21 @@ test.describe("Stage 4 Slice 1 consistency", () => {
     page,
     request,
   }) => {
+    // Smooth scrolling can move the bar between measuring its handle and
+    // checking the hit target; use the reduced-motion preference so the drag
+    // assertion is deterministic without weakening the hit-target check.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
     await expect(
       page.getByRole("heading", { name: "Global activity plan" }),
     ).toBeVisible();
     await page.getByLabel("Search activity windows").fill(CONFLICT_TITLE);
+    // Wait for the debounced server filter to settle; otherwise the row list
+    // and timeline range can re-layout while the drag geometry is measured.
+    await expect(page.locator(".gantt-card")).toHaveAttribute(
+      "data-activity-count",
+      "1",
+    );
 
     const row = activityRow(page, CONFLICT_TITLE);
     await expect(row).toHaveCount(1);

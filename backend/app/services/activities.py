@@ -507,15 +507,18 @@ def _record_override(
         )
     )
     if existing is None:
-        db.add(
-            ActivityFieldOverride(
-                activity_id=activity.id,
-                field_name=field_name,
-                source_value=source_value,
-                override_value=override_value,
-                overridden_by="local-user",
-            )
+        override = ActivityFieldOverride(
+            activity_id=activity.id,
+            field_name=field_name,
+            source_value=source_value,
+            override_value=override_value,
+            overridden_by="local-user",
         )
+        db.add(override)
+        # The session does not expire on commit; keep the already-loaded
+        # collection coherent so the saved response reports the new count.
+        if "field_overrides" in activity.__dict__:
+            activity.field_overrides.append(override)
     else:
         # Keep the first captured source evidence, but track the latest local value.
         if existing.source_value is None:

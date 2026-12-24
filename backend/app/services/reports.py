@@ -76,8 +76,10 @@ VERIFICATION_LABELS = {
 
 DATA_NOTE = (
     "Generated from GADA shared Activity records and master data. "
-    "Unverified records are shown as unverified and are not confirmed data; "
-    "Well is not recorded in the current data model."
+    "Illustrative sample records are labelled by source system and are not "
+    "verified operational intelligence. Unverified records are shown as "
+    "unverified and are not confirmed data; Well is not recorded in the "
+    "current data model."
 )
 
 

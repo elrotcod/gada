@@ -42,7 +42,7 @@ EXPECTED_SEED_COUNTS = {
     "activity_windows": 16,
     "service_companies": 10,
     "service_types": 11,
-    "source_systems": 4,
+    "source_systems": 5,
 }
 
 

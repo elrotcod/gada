@@ -444,7 +444,7 @@ def test_activity_list_has_company_consolidated_service_types(sample_activities)
     assert first["gad_activity_id"].startswith("GAD-")
     assert first["service_company"]["color"].startswith("#")
     assert first["service_types"]
-    assert first["source_system"]["code"] in {"MANUAL", "ADI"}
+    assert first["source_system"]["code"] in {"MANUAL", "ADI", "SAMPLE"}
 
 
 def test_hierarchy_and_search_filters(client):
@@ -466,6 +466,40 @@ def test_hierarchy_and_search_filters(client):
     overlap = client.get("/api/v1/activities", params={"start": start, "end": end})
     assert overlap.status_code == 200
     assert overlap.json()
+
+
+def test_seed_activities_are_labelled_illustrative_not_confirmed(client):
+    response = client.get("/api/v1/activities")
+    assert response.status_code == 200
+    activities = response.json()
+    assert len(activities) == 16
+    assert all(item["status"] != "CONFIRMED" for item in activities)
+    assert all(item["is_manually_verified"] is False for item in activities)
+    assert all(item["source_url"] is None for item in activities)
+    assert all(
+        "verified against santos" not in (item["notes"] or "").lower()
+        for item in activities
+    )
+
+    samples = [
+        item for item in activities if item["source_system"]["code"] == "SAMPLE"
+    ]
+    adi_rows = [
+        item for item in activities if item["source_system"]["code"] == "ADI"
+    ]
+    assert len(samples) == 14
+    assert len(adi_rows) == 2
+    assert all(
+        item["source_system"]["name"] == "Illustrative sample data"
+        for item in samples
+    )
+    for item in adi_rows:
+        assert item["status"] == "PROPOSED"
+        assert "illustrative" in item["title"].lower()
+        assert "unverified" in (item["source_status"] or "").lower()
+        assert "not confirmed" in (item["notes"] or "").lower()
+        assert item["source_confidence"] is None
+        assert item["field_override_count"] == 0
 
 
 def test_manual_activity_crud_and_validation(client, sample_activities):
@@ -595,7 +629,9 @@ def test_source_duplicate_prevention_and_override_tracking(client, sample_activi
     assert overrides.status_code == 200
     rows = overrides.json()
     override = next(row for row in rows if row["field_name"] == "notes")
-    assert override["source_value"] == "ADI reported ML coverage"
+    assert override["source_value"] == (
+        "Illustrative ADI source note — unverified sample."
+    )
     assert override["override_value"] == "Local operations verified this note"
 
 

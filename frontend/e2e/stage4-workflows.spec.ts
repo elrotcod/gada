@@ -43,6 +43,20 @@ test.describe("Stage 4 workflows", () => {
     await expect(card).toHaveAttribute("data-activity-count", "16");
     await expect(card.locator(".gantt-row").first()).toBeVisible();
 
+    const adiRow = card.locator(
+      '.gantt-row[data-gad-activity-id="GAD-ADI0000001"]',
+    );
+    await expect(adiRow).toContainText("illustrative ADI sample");
+    await expect(adiRow.locator(".status-badge")).toHaveText("Proposed");
+    await expect(adiRow.locator(".source-chip")).toHaveText("ADI");
+    await expect(adiRow.locator(".source-chip svg")).toHaveCount(0);
+    await expect(adiRow).not.toContainText("Verified against Santos");
+    await expect(
+      card
+        .locator('.gantt-row[data-gad-activity-id="GAD-AU0001"]')
+        .locator(".source-chip"),
+    ).toHaveText("SAMPLE");
+
     const modes = [
       { mode: "clients", button: "By Clients", corner: "Client / operator" },
       { mode: "rigs", button: "By Rigs", corner: "Drilling rig" },
@@ -403,6 +417,7 @@ test.describe("Stage 4 workflows", () => {
 
     const note = dialog.locator(".report-note");
     await expect(note).toContainText("Source and verification");
+    await expect(note).toContainText("Illustrative sample records");
     await expect(note).toContainText("not confirmed");
     await expect(note).toContainText("Well is not recorded");
     await expect(
@@ -422,6 +437,25 @@ test.describe("Stage 4 workflows", () => {
     await expect(
       dialog.locator(".report-row-meta").first(),
     ).toContainText("Well: Not recorded");
+
+    const adiReportRow = reportRows.filter({ hasText: "GAD-ADI0000001" });
+    await expect(adiReportRow).toHaveCount(1);
+    await expect(adiReportRow).toContainText("Proposed");
+    await expect(adiReportRow).toContainText("Not manually verified");
+    await expect(adiReportRow).toContainText(
+      "Source: Aurvin Drilling Intelligence (ADI)",
+    );
+    await expect(adiReportRow).toContainText(
+      "Source status: Illustrative sample — unverified",
+    );
+    await expect(adiReportRow).not.toContainText("Verified against Santos");
+
+    const sampleReportRow = reportRows.filter({ hasText: "GAD-AU0001" });
+    await expect(sampleReportRow).toHaveCount(1);
+    await expect(sampleReportRow).toContainText(
+      "Source: Illustrative sample data",
+    );
+    await expect(sampleReportRow).toContainText("Not manually verified");
 
     await dialog
       .getByRole("button", { name: "Close", exact: true })

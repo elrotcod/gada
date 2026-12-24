@@ -166,6 +166,7 @@ function App() {
 
   const toastSeq = useRef(0);
   const requestSeq = useRef(0);
+  const mutationVersion = useRef(0);
 
   const pushToast = useCallback((tone: ToastTone, message: string) => {
     const id = toastSeq.current + 1;
@@ -212,6 +213,7 @@ function App() {
     if (!bootstrap) return;
     const requestId = requestSeq.current + 1;
     requestSeq.current = requestId;
+    const startedMutationVersion = mutationVersion.current;
     const controller = new AbortController();
     setActivitiesLoading(true);
     setActivitiesError(null);
@@ -219,7 +221,13 @@ function App() {
     api
       .activities(selection, filters, controller.signal)
       .then((data) => {
-        if (requestSeq.current === requestId) setActivities(data);
+        // A stale list response must not overwrite an optimistic local edit.
+        if (
+          requestSeq.current === requestId &&
+          mutationVersion.current === startedMutationVersion
+        ) {
+          setActivities(data);
+        }
       })
       .catch((error: unknown) => {
         if (
@@ -329,6 +337,7 @@ function App() {
 
   const handleDatesChange = useCallback(
     async (activity: Activity, start: string, end: string) => {
+      mutationVersion.current += 1;
       setActivities((previous) =>
         previous.map((item) =>
           item.id === activity.id
@@ -362,6 +371,9 @@ function App() {
           ),
         );
         pushToast("error", `Could not reschedule: ${errorText(error)}`);
+      } finally {
+        // Reconcile with the server after the optimistic edit settles.
+        setRefreshToken((token) => token + 1);
       }
     },
     [pushToast],
