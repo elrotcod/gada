@@ -15,6 +15,10 @@ import {
   ZoomInIcon,
   ZoomOutIcon,
 } from "./icons";
+import {
+  isPlaceholderServiceCompany,
+  isPlaceholderServiceType,
+} from "../placeholders";
 
 interface ToolbarProps {
   bootstrap: Bootstrap;
@@ -224,6 +228,7 @@ export function Toolbar({
             {bootstrap.companies.map((company) => (
               <option key={company.id} value={company.id}>
                 {company.name}
+                {isPlaceholderServiceCompany(company) ? " (placeholder)" : ""}
                 {company.is_active ? "" : " (inactive)"}
               </option>
             ))}
@@ -252,6 +257,7 @@ export function Toolbar({
                 {entry.types.map((type) => (
                   <option key={type.id} value={type.id}>
                     {type.name}
+                    {isPlaceholderServiceType(type) ? " (placeholder)" : ""}
                   </option>
                 ))}
               </optgroup>

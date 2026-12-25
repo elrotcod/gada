@@ -43,6 +43,10 @@ TRACKED_FIELDS = (
     "service_type_ids",
 )
 
+# Reserved non-operational Rig placeholder approved under RD-02. Only this exact
+# code is exempt from same-rig overlap validation; real rigs remain validated.
+PLACEHOLDER_RIG_CODE = "UNASSIGNED"
+
 
 def _activity_options():
     return (
@@ -435,6 +439,8 @@ def _check_rig_overlap(
     end_date: date,
     exclude_activity_id: int | None = None,
 ) -> None:
+    if rig.code == PLACEHOLDER_RIG_CODE:
+        return
     stmt = (
         select(ActivityWindow)
         .where(

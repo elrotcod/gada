@@ -349,6 +349,39 @@
   font-weight: 650;
 }
 
+.placeholder-tag {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid rgba(180, 83, 9, 0.45);
+  border-radius: 999px;
+  background: rgba(180, 83, 9, 0.12);
+  color: #92400e;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.search-select-option-badges {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+}
+
+.service-chip.selected .placeholder-tag {
+  border-color: rgba(242, 183, 5, 0.45);
+  background: rgba(242, 183, 5, 0.22);
+  color: var(--gold);
+}
+
+.tree-row .placeholder-tag {
+  border-color: rgba(242, 183, 5, 0.45);
+  background: rgba(242, 183, 5, 0.18);
+  color: #f5d36b;
+}
+
 /* Quick add ---------------------------------------------------------- */
 
 .quick-add-card {

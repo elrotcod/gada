@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import type { Company } from "../types";
 import { CloseIcon, PlusIcon } from "./icons";
 import { VerificationBadge } from "./VerificationBadge";
+import { PlaceholderTag } from "./PlaceholderTag";
+import { isPlaceholderServiceCompany } from "../placeholders";
 
 interface CompanyMultiSelectProps {
   companies: Company[];
@@ -86,6 +88,7 @@ export function CompanyMultiSelect({
                 {company.is_active === false ? " · Inactive" : ""}
               </em>
             </span>
+            {isPlaceholderServiceCompany(company) && <PlaceholderTag />}
             {company.id !== primary && onPrimaryChange && (
               <button
                 type="button"
@@ -155,14 +158,17 @@ export function CompanyMultiSelect({
                     {company.is_active ? "" : " · inactive"}
                   </em>
                 </span>
-                <VerificationBadge
-                  status={company.verification_status}
-                  title={
-                    company.source_url
-                      ? `Source: ${company.source_url}`
-                      : "No source URL recorded"
-                  }
-                />
+                <span className="search-select-option-badges">
+                  {isPlaceholderServiceCompany(company) && <PlaceholderTag />}
+                  <VerificationBadge
+                    status={company.verification_status}
+                    title={
+                      company.source_url
+                        ? `Source: ${company.source_url}`
+                        : "No source URL recorded"
+                    }
+                  />
+                </span>
               </button>
             ))}
             {filtered.length === 0 && (

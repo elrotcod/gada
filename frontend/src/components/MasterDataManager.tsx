@@ -15,7 +15,9 @@ import type {
 import { api } from "../api";
 import { Modal } from "./Modal";
 import { VerificationBadge } from "./VerificationBadge";
+import { PlaceholderTag } from "./PlaceholderTag";
 import { AlertIcon, PlusIcon } from "./icons";
+import { isPlaceholderRig } from "../placeholders";
 
 type ToastTone = "success" | "error" | "info";
 type TabKey = "customers" | "rigs" | "owners" | "projects";
@@ -1400,6 +1402,7 @@ export function MasterDataManager({
                         "Owner not recorded"}
                     </span>
                   </span>
+                  {isPlaceholderRig(rig) && <PlaceholderTag />}
                   <VerificationBadge
                     status={rig.verification_status}
                     title="Rig verification status"
@@ -1423,6 +1426,9 @@ export function MasterDataManager({
                 </span>
                 <div className="directory-editor-title-row">
                   <h3>{rigForm.name.trim() || "Untitled rig"}</h3>
+                  {selectedRig && isPlaceholderRig(selectedRig) && (
+                    <PlaceholderTag />
+                  )}
                   {selectedRig && (
                     <button
                       type="button"

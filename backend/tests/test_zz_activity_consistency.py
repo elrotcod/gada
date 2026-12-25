@@ -268,6 +268,67 @@ def test_same_rig_overlap_edit_rejected_and_self_update_allowed(
     assert allowed.json()["end_date"] == "2030-02-06"
 
 
+def test_placeholder_rig_overlap_allowed_but_real_rig_overlap_still_rejected(
+    client, masters
+):
+    placeholder_rig = masters.rig(
+        code="UNASSIGNED",
+        name="Unassigned — rig not recorded",
+        customer_id=None,
+    )
+    first = _create(
+        client,
+        masters,
+        rig=placeholder_rig,
+        customer_id=None,
+        start_date="2031-01-01",
+        end_date="2031-01-31",
+        title="Placeholder rig first unknown",
+    )
+    overlapping_placeholder = _create(
+        client,
+        masters,
+        rig=placeholder_rig,
+        customer_id=None,
+        start_date="2031-01-15",
+        end_date="2031-02-15",
+        title="Placeholder rig second unknown",
+    )
+    assert first["rig_id"] == placeholder_rig["id"]
+    assert overlapping_placeholder["rig_id"] == placeholder_rig["id"]
+    assert overlapping_placeholder["status"] == "PLANNED"
+
+    customer = masters.customer()
+    real_rig = masters.rig(
+        code=f"REAL-{uuid.uuid4().hex[:8]}",
+        customer_id=customer["id"],
+    )
+    real_first = _create(
+        client,
+        masters,
+        rig=real_rig,
+        customer_id=customer["id"],
+        start_date="2031-01-01",
+        end_date="2031-01-31",
+        title="Real rig anchor",
+    )
+    blocked = client.post(
+        "/api/v1/activities",
+        json=masters.activity_payload(
+            rig=real_rig,
+            customer_id=customer["id"],
+            start_date="2031-01-15",
+            end_date="2031-02-15",
+            title="Real rig overlapping create",
+        ),
+    )
+    assert blocked.status_code == 409, blocked.text
+    body = blocked.json()
+    assert body["code"] == "RIG_OVERLAP"
+    assert body["rig_id"] == real_rig["id"]
+    assert body["conflicts"][0]["activity_id"] == real_first["id"]
+
+
 def test_non_overlapping_same_rig_and_different_rig_overlap_accepted(
     client, masters
 ):

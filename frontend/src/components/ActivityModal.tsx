@@ -29,6 +29,12 @@ import { VerificationBadge } from "./VerificationBadge";
 import { CompanyMultiSelect } from "./CompanyMultiSelect";
 import { MasterQuickAdd } from "./MasterQuickAdd";
 import type { QuickAddKind } from "./MasterQuickAdd";
+import { PlaceholderTag } from "./PlaceholderTag";
+import {
+  isPlaceholderRig,
+  isPlaceholderServiceCompany,
+  isPlaceholderServiceType,
+} from "../placeholders";
 
 type ToastTone = "success" | "error" | "info";
 
@@ -578,14 +584,17 @@ export function ActivityModal({
         .filter(Boolean)
         .join(" "),
       badge: (
-        <VerificationBadge
-          status={rig.verification_status}
-          title={
-            rig.source_url
-              ? `Source: ${rig.source_url}`
-              : "No source URL recorded"
-          }
-        />
+        <span className="search-select-option-badges">
+          {isPlaceholderRig(rig) && <PlaceholderTag />}
+          <VerificationBadge
+            status={rig.verification_status}
+            title={
+              rig.source_url
+                ? `Source: ${rig.source_url}`
+                : "No source URL recorded"
+            }
+          />
+        </span>
       ),
     }));
   }, [rigs, selectedRig, refs.customers]);
@@ -747,7 +756,13 @@ export function ActivityModal({
       ...previous,
       regionId: country?.region_id ?? previous.regionId,
       countryId: rig?.country_id ?? previous.countryId,
-      customerId: rig ? rig.customer_id : previous.customerId,
+      // The non-operational UNASSIGNED Rig placeholder has no customer link;
+      // selecting it must not clear an existing Customer.
+      customerId: rig
+        ? isPlaceholderRig(rig)
+          ? previous.customerId
+          : rig.customer_id
+        : previous.customerId,
       rigId,
       projectId: project?.id ?? null,
     }));
@@ -1294,6 +1309,7 @@ export function ActivityModal({
                 {selectedRig && (
                   <div className="master-summary-row">
                     <strong>{selectedRig.name}</strong>
+                    {isPlaceholderRig(selectedRig) && <PlaceholderTag />}
                     <VerificationBadge
                       status={selectedRig.verification_status}
                       title={
@@ -1429,6 +1445,9 @@ export function ActivityModal({
                 <strong>
                   {selectedCompanies.map((company) => company.name).join(" + ")}
                 </strong>
+                {selectedCompanies.some(isPlaceholderServiceCompany) && (
+                  <PlaceholderTag />
+                )}
                 <span>
                   {offeredTypes.length} service type
                   {offeredTypes.length === 1 ? "" : "s"} across{" "}
@@ -1474,6 +1493,7 @@ export function ActivityModal({
                       >
                         <span className="service-chip-code">{type.code}</span>
                         <span>{type.name}</span>
+                        {isPlaceholderServiceType(type) && <PlaceholderTag />}
                       </button>
                     );
                   })}
@@ -1499,6 +1519,7 @@ export function ActivityModal({
                       >
                         <span className="service-chip-code">{type.code}</span>
                         <span>{type.name}</span>
+                        {isPlaceholderServiceType(type) && <PlaceholderTag />}
                         <span className="service-chip-flag">not offered</span>
                       </button>
                     );

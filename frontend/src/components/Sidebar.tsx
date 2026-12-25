@@ -18,6 +18,8 @@ import {
   RigIcon,
 } from "./icons";
 import { CloseIcon } from "./icons";
+import { PlaceholderTag } from "./PlaceholderTag";
+import { isPlaceholderRig } from "../placeholders";
 
 interface SidebarProps {
   tree: TreeRegion[];
@@ -189,6 +191,7 @@ export function Sidebar({
             <LevelIcon level="rig" />
           </span>
           <span className="tree-label">{rig.name}</span>
+          {isPlaceholderRig(rig) && <PlaceholderTag />}
           <span className="tree-count">{rig.activity_count}</span>
         </div>
         {isOpen &&

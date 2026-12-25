@@ -4,6 +4,11 @@ import type { Bootstrap, Company, CompanyPayload } from "../types";
 import { api } from "../api";
 import { Modal } from "./Modal";
 import { AlertIcon, PlusIcon, TrashIcon } from "./icons";
+import { PlaceholderTag } from "./PlaceholderTag";
+import {
+  isPlaceholderServiceCompany,
+  isPlaceholderServiceType,
+} from "../placeholders";
 
 type ToastTone = "success" | "error" | "info";
 
@@ -362,6 +367,7 @@ export function CompanyManager({
                     {company.activity_count === 1 ? "y" : "ies"}
                   </span>
                 </span>
+                {isPlaceholderServiceCompany(company) && <PlaceholderTag />}
                 {!company.is_active && <span className="mini-tag">Inactive</span>}
               </button>
             ))}
@@ -387,7 +393,12 @@ export function CompanyManager({
               <span className="eyebrow">
                 {editingId == null ? "New company" : `Company #${editingId}`}
               </span>
-              <h3>{form.name.trim() || "Untitled company"}</h3>
+              <h3>
+                {form.name.trim() || "Untitled company"}
+                {selectedCompany && isPlaceholderServiceCompany(selectedCompany) && (
+                  <PlaceholderTag />
+                )}
+              </h3>
               <p>
                 {selectedCompany
                   ? `${selectedCompany.activity_count} activity window${
@@ -546,6 +557,7 @@ export function CompanyManager({
                           >
                             <span className="service-chip-code">{type.code}</span>
                             <span>{type.name}</span>
+                            {isPlaceholderServiceType(type) && <PlaceholderTag />}
                           </button>
                         );
                       })}
