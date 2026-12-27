@@ -2,7 +2,7 @@
 
 GADA is an independent, multi-user drilling activity planning application. It combines a hierarchical asset view (Region → Country → Customer → Rig → Project) with a company-coloured operational Gantt, built on a shared PostgreSQL database. The Gantt is a core feature; the product is the drilling activity workspace.
 
-> **Status:** working local MVP with a verified Australia master directory. GADA is a separate repository, source tree and database from ADI. It does not read, modify or depend on ADI source code.
+> **Status:** GADA 1.0.0 operational release (2026-12-27), local workstation deployment. The operational database `gad` holds 24 activities (14 SAMPLE, 2 ADI, 8 Founder-approved OFI activities) plus the seeded master directory and the OFI placeholder masters (rig `UNASSIGNED` gives 58 rigs total; service company `UNASSIGNED`; service type `NOT_RECORDED`). Startup, backup, restore, configuration/secret handling, and the verified release record are in [`docs/PRODUCTION_OPERATIONS.md`](docs/PRODUCTION_OPERATIONS.md). GADA is a separate repository, source tree and database from ADI. It does not read, modify or depend on ADI source code.
 
 ## What GADA includes
 
@@ -39,6 +39,7 @@ Either use Docker:
 
 ```powershell
 docker compose up -d postgres
+# Optional: only needed to override defaults
 Copy-Item .env.example .env
 ```
 
@@ -107,7 +108,7 @@ Remove-Item Env:TEST_DATABASE_URL
 Remove-Item Env:VITE_API_BASE_URL
 ```
 
-Current validation result: **backend 30/30 SQLite tests passing; PostgreSQL integration 79/79 tests passing; Alembic metadata drift check clean; frontend lint 0 errors and production build passing; Playwright Chromium E2E 5/5 passing twice against isolated ephemeral PostgreSQL** (one upstream Starlette/httpx deprecation warning and non-blocking oxlint style warnings).
+Current validation result (GADA 1.0.0, 2026-12-27): **backend 50/50 SQLite tests passing; PostgreSQL integration 85/85 tests passing; Alembic metadata drift check clean; frontend lint 0 errors and production build passing; Playwright Chromium E2E 16/16 passing against an isolated disposable PostgreSQL test database** (one upstream Starlette/httpx deprecation warning and non-blocking oxlint style warnings). See [`docs/PRODUCTION_OPERATIONS.md`](docs/PRODUCTION_OPERATIONS.md) for the full release verification record.
 
 ### PostgreSQL integration tests
 
@@ -126,7 +127,7 @@ GitHub Actions runs the CI workflow (`.github/workflows/ci.yml`) on every push t
 
 | Job | Runner | Validation steps |
 | --- | --- | --- |
-| Backend tests | `ubuntu-latest`, Python 3.11 | Install `backend/requirements-dev.txt`, then run `python -m pytest tests -q` from `backend/` against the isolated SQLite test database (30 tests). |
+| Backend tests | `ubuntu-latest`, Python 3.11 | Install `backend/requirements-dev.txt`, then run `python -m pytest tests -q` from `backend/` against the isolated SQLite test database (50 tests). |
 | Backend PostgreSQL integration | `ubuntu-latest`, Python 3.11, `postgres:16-alpine` service (`gad_test`) | Install `backend/requirements-dev.txt`, then run `python -m pytest tests_pg -q` from `backend/` with an explicit `TEST_DATABASE_URL` and a `pg_isready` health check. |
 | Frontend lint and build | `ubuntu-latest`, Node 24 | `npm ci`, `npm run lint` (0 errors), and `npm run build` (`tsc -b && vite build`) from `frontend/`. |
 | Frontend Playwright E2E | `ubuntu-latest`, Python 3.11, Node 24, `postgres:16-alpine` service (`gad_e2e_test`) | Install backend and frontend dependencies, `npx playwright install --with-deps chromium`, then `npm run test:e2e` from `frontend/` against the dedicated test database and ports; failure-only Playwright artifacts are uploaded for 7 days. |

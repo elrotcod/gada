@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -21,10 +22,13 @@ def health(db: Session = Depends(get_db)) -> dict:
     except Exception:  # pragma: no cover - only hit when DB is down
         database = "unavailable"
 
-    return {
+    payload = {
         "status": "ok" if database == "ok" else "degraded",
         "database": database,
         "version": __version__,
         "environment": settings.environment,
         "time": datetime.now(timezone.utc).isoformat(),
     }
+    if database != "ok":
+        return JSONResponse(status_code=503, content=payload)
+    return payload
